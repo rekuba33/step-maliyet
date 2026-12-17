@@ -472,3 +472,35 @@ def find_sharp_corners(G: Geometry, frame: np.ndarray, part_class: str) -> list[
             out.append(Corner(id=len(out) + 1, edge=e.index, length=e.length, mid=e.mid,
                               direction=d, faces=e.faces))
     return out
+
+
+def hole_from_face(G: Geometry, R: Recognition, fi: int) -> Hole | None:
+    """Kullanıcının 3B'de seçtiği iç silindir yüzünden delik oluştur (program tanımadıysa)."""
+    f = next((g for g in G.faces if g.index == fi), None)
+    if f is None or f.stype != "cylinder" or not f.internal or f.axis is None:
+        return None
+    for h in R.holes:
+        if fi in h.faces:
+            return h
+    scale = float(np.linalg.norm(G.aabb_max - G.aabb_min)) or 1.0
+    ax, o = _unit(f.axis), f.origin
+    faces = [g for g in G.faces if g.stype == "cylinder" and g.internal and g.radius is not None
+             and abs(g.radius - f.radius) < 1e-3 and _coaxial(g, ax, o, scale)]
+    zs = []
+    for g in faces:
+        shift = float(np.dot(g.origin - o, ax))
+        zs += [g.vrange[0] + shift, g.vrange[1] + shift]
+    z0, z1 = min(zs), max(zs)
+    start, end = o + z0 * ax, o + z1 * ax
+    eps = max(0.3, 0.02 * f.radius)
+    access = []
+    if not G.is_inside(end + eps * ax):
+        access.append(ax)
+    if not G.is_inside(start - eps * ax):
+        access.append(-ax)
+    h = Hole(diameter=2 * f.radius, depth=z1 - z0, axis=ax, origin=start, faces=[g.index for g in faces],
+             access=access or [ax], through=len(access) == 2, user_edited=True,
+             id=max((x.id for x in R.holes), default=0) + 1)
+    if R.part_class == "donel" and R.axis is not None and _coaxial_line(ax, o, R.axis, R.stock_center, scale):
+        h.coaxial = True
+    return h

@@ -252,6 +252,7 @@ class Viewer(QWidget):
     """3B görüntü + üstünde işlem ağacı. OpenGL açılamazsa açıklama gösterir."""
     cornerClicked = Signal(int)
     holeClicked = Signal(int)
+    faceClicked = Signal(int)   # dişli delik ekleme modunda tıklanan yüz
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -273,6 +274,7 @@ class Viewer(QWidget):
         self.tree.raise_()
         self.analysis = None
         self.pick_corners = False
+        self.add_hole_mode = False
         self.show_labels = True
         self._part = None
         self._stock = None
@@ -440,6 +442,12 @@ class Viewer(QWidget):
             if ctx.HasDetectedShape():
                 shp = ctx.DetectedShape()
                 G = self.analysis.geom
+                if self.add_hole_mode:
+                    fi = next((f.index for f in G.faces if G.face_shape(f.index).IsSame(shp)), None)
+                    ctx.ClearDetected(True)
+                    if fi is not None:
+                        self.faceClicked.emit(fi)
+                    return
                 for h in self.analysis.rec.holes:
                     if any(G.face_shape(fi).IsSame(shp) for fi in h.faces):
                         self.holeClicked.emit(h.id)

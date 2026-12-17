@@ -214,3 +214,18 @@ def test_squared_block_route_has_intermediate(S, block):
     st = build_stages(block, r, ev)
     assert [s.kind for s in st] == ["ham", "proses", "ara", "proses", "son"]
     assert st[2].title == "Freze sonrası" and st[2].shape is not None
+
+
+def test_add_hole_from_face(S):
+    from stepmaliyet.recognition import hole_from_face
+    from stepmaliyet import threads
+    pa = analyse_file(sample("ornek_cepli_blok.step"), S)
+    h0 = pa.rec.holes.pop()                     # program tanımamış gibi
+    fi = h0.faces[0]
+    h = hole_from_face(pa.geom, pa.rec, fi)
+    assert h is not None and h not in pa.rec.holes
+    assert h.diameter == pytest.approx(h0.diameter) and h.depth == pytest.approx(h0.depth)
+    assert threads.guess(h.diameter)[0] == "M8"
+    assert threads.guess(8.0)[0] == "M8"         # diş üst çapında modellenmiş delik
+    flat = next(f.index for f in pa.geom.faces if f.stype == "plane")  # düzlem: delik değil
+    assert hole_from_face(pa.geom, pa.rec, flat) is None

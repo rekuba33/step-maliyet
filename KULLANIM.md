@@ -47,7 +47,9 @@ Ham parça → proses → ara ürün → … → Bitmiş parça.
 
 Kılavuz matkabı çapındaki delikler otomatik olarak dişli kabul edilir (ör. Ø6,8 → M8×1,25). 3B'de her dişli deliğin yanında mor renkle `M8 × 1,25 – 12` (diş, hatve, diş boyu mm) yazar. *Diş etiketleri* kutusu ile gizlenebilir.
 
-Program dişi yanlış okuduysa ya da STEP'te diş tanımlı değilse deliğe 3B'de tıklayın veya **Delikler / dişler** sekmesinde *Değiştir*e basın: standart metrik dişler (M1,6 … M36, kaba ve ince hatve) arasından seçin ya da *Dişsiz* yapın. Diş boyu delik derinliğinden kısa olabilir (ör. 5 mm kör delikte 3 mm diş); matkap süresi delik derinliğiyle, kılavuz süresi diş boyuyla hesaplanır.
+Program dişi yanlış okuduysa ya da STEP'te diş tanımlı değilse deliğe 3B'de tıklayın veya **Delikler / dişler** sekmesinde *Değiştir*e basın: standart metrik dişler (M1,6 … M36, kaba ve ince hatve) arasından seçin ya da *Dişsiz* yapın. Program bir deliği hiç tanımadıysa (listede yoksa) **Dişli delik ekle** düğmesine basın, 3B ekranda deliğin iç yüzeyine tıklayın: delik oluşturulur ve diş penceresi açılır (delik çapı kılavuz matkabı ya da diş üst çapı ise diş otomatik önerilir). Dişsiz okunan deliklerde satırdaki düğme **Diş tanımla** olarak görünür.
+
+Diş boyu delik derinliğinden kısa olabilir (ör. 5 mm kör delikte 3 mm diş); matkap süresi delik derinliğiyle, kılavuz süresi diş boyuyla hesaplanır.
 
 ## Keskin iç köşeler
 

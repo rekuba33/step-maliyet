@@ -90,6 +90,7 @@ class MainWindow(QMainWindow):
         self.viewer = Viewer()
         self.viewer.cornerClicked.connect(self.on_corner_clicked)
         self.viewer.holeClicked.connect(self.edit_hole)
+        self.viewer.faceClicked.connect(self.on_face_for_hole)
         self.viewer.tree.stateClicked.connect(self.on_tree_state)
         self.viewer.tree.processClicked.connect(self.on_tree_process)
         self.route_name = None      # kullanıcının seçtiği rota (yoksa en ucuz)
@@ -103,6 +104,7 @@ class MainWindow(QMainWindow):
         self.cb_stock.toggled.connect(self.viewer.toggle_stock)
         self.cb_pick = QCheckBox("Keskin köşe seç (3B'de tıkla)")
         self.cb_pick.toggled.connect(self.viewer.set_pick_mode)
+        self.cb_pick.toggled.connect(lambda on: on and self.btn_add_hole.setChecked(False))
         legend = QLabel("<span style='color:#dc3232'>■</span> radyuslu kabul  "
                         "<span style='color:#14965a'>■</span> keskin kalacak  "
                         "<span style='color:#e8be5a'>■</span> delik  "
@@ -239,16 +241,72 @@ class MainWindow(QMainWindow):
         v = QVBoxLayout(w)
         t = QLabel("Programın bulduğu delikler. Dişli delikler 3B ekranda <span style='color:#cd37a0'><b>eflatun"
                    "</b></span> renkte ve yanında diş bilgisiyle (M3 x 0,5 - 4: diş, hatve, diş boyu) görünür. "
-                   "Yanlış okunan veya STEP'te tanımlı olmayan dişi düzeltmek için satırdaki <b>Değiştir</b>'e "
-                   "ya da 3B ekranda deliğe tıklayın. Diş boyu delik derinliğinden kısa olabilir.")
+                   "Yanlış okunan dişi düzeltmek için satırdaki <b>Değiştir</b>'e, dişsiz okunan deliğe "
+                   "<b>Diş tanımla</b>'ya ya da 3B ekranda deliğe tıklayın. Program deliği hiç tanımadıysa "
+                   "<b>Dişli delik ekle</b> ile 3B'de deliğin iç yüzeyini seçin. Diş boyu delik derinliğinden kısa olabilir.")
         t.setWordWrap(True)
         v.addWidget(t)
         self.tbl_holes = _table(["No", "Çap mm", "Derinlik mm", "Tip", "Diş", "Hatve", "Diş boyu mm", "Not", ""],
                                 stretch_col=7)
         v.addWidget(self.tbl_holes, 1)
+        hb = QHBoxLayout()
         self.lbl_holes = QLabel("")
-        v.addWidget(self.lbl_holes)
+        hb.addWidget(self.lbl_holes, 1)
+        self.btn_add_hole = QPushButton("Dişli delik ekle (3B'de delik yüzeyine tıkla)")
+        self.btn_add_hole.setCheckable(True)
+        self.btn_add_hole.setStyleSheet("QPushButton:checked { background: #cd37a0; color: white; font-weight: bold; }")
+        self.btn_add_hole.setToolTip("Programın delik olarak tanımadığı ya da dişsiz okuduğu bir deliğe diş tanımlar. "
+                                     "Düğme basılıyken 3B ekranda deliğin iç yüzeyine tıklayın.")
+        self.btn_add_hole.toggled.connect(self.set_add_hole_mode)
+        hb.addWidget(self.btn_add_hole)
+        v.addLayout(hb)
         return w
+
+    def set_add_hole_mode(self, on: bool):
+        if on:
+            self.cb_pick.setChecked(False)
+            if self.part is not None and self.stages:
+                self.viewer.tree.set_selected(len(self.stages) - 1)
+                self.viewer.show_stage(None, "son")
+            self.statusBar().showMessage("Dişli delik ekle: 3B ekranda deliğin iç (silindir) yüzeyine tıklayın. "
+                                         "Bitince düğmeyi tekrar basarak kapatın.")
+        else:
+            self.statusBar().clearMessage()
+        self.viewer.add_hole_mode = on
+        if self.viewer.ok and self.viewer.analysis is not None:
+            self.viewer._activation()
+
+    def on_face_for_hole(self, fi: int):
+        from ..recognition import hole_from_face
+        from .. import threads as thr
+        if not self.part:
+            return
+        h = hole_from_face(self.part.geom, self.part.rec, fi)
+        if h is None:
+            self.statusBar().showMessage("Seçilen yüz bir delik iç yüzeyi (iç silindir) değil. "
+                                         "Deliğin içine tıklayın.", 6000)
+            return
+        if h in self.part.rec.holes:
+            self.edit_hole(h.id)
+            return
+        h.set_thread(*thr.guess(h.diameter))
+        d = ThreadDialog(h, self)
+        if not d.exec():
+            return
+        name, pitch, length = d.result_values()
+        h.set_thread(name, pitch, length)
+        self.part.rec.holes.append(h)
+        self._holes_changed()
+        self.tbl_holes.selectRow(len(self.part.rec.holes) - 1)
+        self.statusBar().showMessage(f"Delik {h.id} eklendi: " + (h.thread_text() or "dişsiz"), 6000)
+
+    def _holes_changed(self):
+        self.part.routes.clear()
+        self.part.__dict__.pop("_stage_shapes", None)
+        self.viewer.refresh_holes()
+        self.fill_holes()
+        self.fill_part_info()
+        self.recalc()
 
     def fill_holes(self):
         if not self.part:
@@ -266,7 +324,10 @@ class MainWindow(QMainWindow):
                 if j == 4 and h.thread:
                     it.setForeground(Qt.magenta)
                 t.setItem(i, j, it)
-            t.setCellWidget(i, 8, self._edit_button(lambda _=False, k=h.id: self.edit_hole(k)))
+            b = self._edit_button(lambda _=False, k=h.id: self.edit_hole(k))
+            if not h.thread:
+                b.setText("Diş tanımla")
+            t.setCellWidget(i, 8, b)
         n = sum(1 for h in hs if h.thread)
         self.lbl_holes.setText(f"{len(hs)} delik, {n} dişli.")
 
@@ -284,11 +345,7 @@ class MainWindow(QMainWindow):
         name, pitch, length = d.result_values()
         h.set_thread(name, pitch, length)
         h.user_edited = True
-        self.part.routes.clear()
-        self.viewer.refresh_holes()
-        self.fill_holes()
-        self.fill_part_info()
-        self.recalc()
+        self._holes_changed()
         self.statusBar().showMessage(f"Delik {hid}: " + (h.thread_text() or "dişsiz"), 5000)
 
     # ------------------------------------------------------------ işlem ağacı

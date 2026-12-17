@@ -46,3 +46,24 @@ def test_tree_and_thumbnail():
     assert len(w.viewer.tree.stages) >= 3
     w.dirty = False
     w.close()
+
+
+def test_add_threaded_hole(monkeypatch):
+    from importlib import resources
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from stepmaliyet.gui import main_window as mw
+    monkeypatch.setattr(mw.ThreadDialog, "exec", lambda self: 1)
+    w = mw.MainWindow()
+    w.load(str(resources.files("stepmaliyet.data.ornekler").joinpath("ornek_cepli_blok.step")))
+    w.cmb_mat.setCurrentIndex(w.cmb_mat.findData("AL6061"))
+    h0 = w.part.rec.holes.pop()
+    w._holes_changed()
+    assert w.tbl_holes.rowCount() == 0
+    w.btn_add_hole.setChecked(True)
+    assert w.viewer.add_hole_mode
+    w.on_face_for_hole(h0.faces[0])
+    assert w.tbl_holes.rowCount() == 1 and w.part.rec.holes[0].thread == "M8"
+    w.btn_add_hole.setChecked(False)
+    w.dirty = False
+    w.close()

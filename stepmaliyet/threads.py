@@ -39,3 +39,15 @@ def from_hole_diameter(d: float, tol: float = 0.06):
         if abs((nom - p) - d) <= tol:
             return name, p
     return None
+
+
+def guess(d: float):
+    """Delik çapından diş tahmini: önce kılavuz matkabı, sonra diş üst çapı (nominal) olarak."""
+    t = from_hole_diameter(d)
+    if t:
+        return t
+    for name, nom, p in COARSE:
+        if abs(nom - d) <= 0.1:
+            return name, p
+    best = min(COARSE, key=lambda c: abs((c[1] - c[2]) - d))
+    return best[0], best[2]
