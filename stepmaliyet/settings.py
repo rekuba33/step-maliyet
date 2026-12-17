@@ -46,10 +46,16 @@ class Settings:
     mode: str = MODE_MANUAL
     samples: list[dict] = field(default_factory=list)   # kalibrasyon örnekleri
     last_material: str = ""
+    currency: str = "TL"        # gösterim para birimi: TL, EUR, USD
+    report_format: str = "pdf"  # rapor düğmesinin çıktısı: pdf veya xlsx
+
+    def __post_init__(self):
+        migrate(self)
 
     def to_dict(self) -> dict:
         return {"version": 1, "prices": self.prices.to_dict(), "params": asdict(self.params),
-                "mode": self.mode, "samples": self.samples, "last_material": self.last_material}
+                "mode": self.mode, "samples": self.samples, "last_material": self.last_material,
+                "currency": self.currency, "report_format": self.report_format}
 
     @classmethod
     def from_dict(cls, d: dict) -> "Settings":
@@ -62,7 +68,30 @@ class Settings:
         s.mode = d.get("mode", MODE_MANUAL)
         s.samples = list(d.get("samples", []))
         s.last_material = d.get("last_material", "")
+        s.currency = d.get("currency", "TL")
+        s.report_format = d.get("report_format", "pdf")
+        migrate(s)
         return s
+
+
+def migrate(s: "Settings"):
+    """Eski kayıtları güncel adlara/seçeneklere taşı; adlar büyük harfle başlar."""
+    from .prices import Extra
+    from .text import title
+    pb = s.prices
+    m = pb.machines.get("DIK")
+    if m and m.name == "Dik İşleme Merkezi":
+        m.name = "Dik İşleme"
+    e = pb.extras.get("ISIL")
+    if e and e.name.lower().startswith("islah"):
+        e.name = "Isıl İşlem"
+    for code, name, amount, unit in (("ALODIN", "Alodin Kaplama", 30, "TL/dm2"),
+                                     ("PASIVASYON", "Pasivasyon", 20, "TL/dm2")):
+        if code not in pb.extras:
+            pb.extras[code] = Extra(code, name, amount, unit)
+    for group in (pb.materials, pb.machines, pb.extras):
+        for x in group.values():
+            x.name = title(x.name)
 
 
 def settings_path() -> Path:

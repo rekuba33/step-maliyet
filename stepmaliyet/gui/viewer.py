@@ -49,6 +49,7 @@ FREE = (150, 120, 200)
 CORNER = (220, 50, 50)         # radyus kabul edilen köşe
 CORNER_SHARP = (20, 150, 90)   # keskin kalacak köşe
 STAGE = (160, 172, 190)
+HOLE_SEL = (0, 160, 230)      # tabloda seçili delik (mavi)
 
 
 class _OccWidget(QWidget):
@@ -272,6 +273,7 @@ class Viewer(QWidget):
         self.analysis = None
         self.pick_corners = False
         self.add_hole_mode = False
+        self._hl_hole = None
         self.show_labels = True
         self._part = None
         self._stock = None
@@ -310,6 +312,7 @@ class Viewer(QWidget):
         self.corner_objs.clear()
         self.label_objs.clear()
         self._stage = None
+        self._hl_hole = None
         G, R = analysis.geom, analysis.rec
         ais = AIS_ColoredShape(G.shape)
         ais.SetColor(_rgb(*PART))
@@ -351,7 +354,7 @@ class Viewer(QWidget):
     def _color_holes(self):
         G, R = self.analysis.geom, self.analysis.rec
         for h in R.holes:
-            col = THREAD if h.thread else HOLE
+            col = HOLE_SEL if h.id == self._hl_hole else THREAD if h.thread else HOLE
             for fi in h.faces:
                 self._part.SetCustomColor(G.face_shape(fi), _rgb(*col))
 
@@ -518,6 +521,25 @@ class Viewer(QWidget):
         if self.ok and self.occ._initialized:
             self.occ.view.Redraw()
             self.occ.update()
+
+    def highlight_hole(self, hid):
+        """Delik yüzlerini seçili renge boya (None: vurguyu kaldır)."""
+        if hid == self._hl_hole:
+            return
+        self._hl_hole = hid
+        if self.ok and self.analysis is not None and self._part is not None:
+            self.refresh_holes()
+
+    VIEWS = {"Ön": "V3d_Yneg", "Arka": "V3d_Ypos", "Sol": "V3d_Xneg", "Sağ": "V3d_Xpos",
+             "Üst": "V3d_Zpos", "Alt": "V3d_Zneg", "İzometrik": "V3d_XposYnegZpos"}
+
+    def set_view(self, name: str):
+        if not (self.ok and self.occ._initialized):
+            return
+        from OCP import V3d
+        orient = getattr(V3d.V3d_TypeOfOrientation, self.VIEWS[name])
+        self.occ.view.SetProj(orient, False)
+        self.occ.view.FitAll(0.1, True)
 
     def fit(self):
         if self.ok and self.occ._initialized:

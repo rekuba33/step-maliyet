@@ -52,8 +52,8 @@ def test_add_threaded_hole(monkeypatch):
     from importlib import resources
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication([])
-    from stepmaliyet.gui import main_window as mw
-    monkeypatch.setattr(mw.ThreadDialog, "exec", lambda self: 1)
+    from stepmaliyet.gui import main_window as mw, part_page
+    monkeypatch.setattr(part_page.ThreadDialog, "exec", lambda self: 1)
     w = mw.MainWindow()
     w.load(str(resources.files("stepmaliyet.data.ornekler").joinpath("ornek_cepli_blok.step")))
     w.cmb_mat.setCurrentIndex(w.cmb_mat.findData("AL6061"))
@@ -67,3 +67,48 @@ def test_add_threaded_hole(monkeypatch):
     w.btn_add_hole.setChecked(False)
     w.dirty = False
     w.close()
+
+
+def test_tabs_project_batch_currency(tmp_path):
+    from importlib import resources
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from stepmaliyet import money
+    from stepmaliyet.gui.main_window import MainWindow
+    smp = resources.files("stepmaliyet.data.ornekler")
+    w = MainWindow()
+    w.load(str(smp.joinpath("ornek_cepli_blok.step")))
+    w.cmb_mat.setCurrentIndex(w.cmb_mat.findData("AL6061"))
+    p1 = w.page
+    p2 = w.new_analysis()
+    assert w.docs.count() == 2 and w.page is p2
+    p2.load(str(smp.joinpath("ornek_mil.step")))
+    p2.cmb_mat.setCurrentIndex(p2.cmb_mat.findData("C45"))
+    assert w.docs.tabText(1) == "ornek_mil" and p1.evaluation and p2.evaluation
+    assert "Alodin Kaplama" in [c.text() for c in p2.extra_checks.values()]
+    assert any(o.tool for o in p2.current_result().route.ops)
+    # tablo seçimi deliği vurgular
+    p2.tbl_holes.selectRow(0)
+    assert p2.viewer._hl_hole == p2.part.rec.holes[0].id
+    # analiz kaydet / aç
+    p2.part.rec.holes[0].set_thread("M10", 1.0, 8.0)
+    proj = tmp_path / "mil.smaliyet"
+    p2.save_project(str(proj))
+    p3 = w.new_analysis()
+    p3.open_project(str(proj))
+    assert p3.part.rec.holes[0].thread == "M10" and p3.part.rec.holes[0].thread_len == 8.0
+    assert p3.cmb_mat.currentData() == "C45"
+    # toplu rapor
+    out = tmp_path / "toplu.pdf"
+    w.write_batch([p1, p2], str(out))
+    assert out.stat().st_size > 5000
+    # para birimi
+    tl_text = p1.tbl_routes.item(0, 3).text()
+    w.set_currency("EUR")
+    assert p1.tbl_routes.item(0, 3).text().endswith("€") and tl_text.endswith("TL")
+    w.set_currency("TL")
+    w.set_report_format("xlsx")
+    assert "Excel" in p1.btn_report.text()
+    w.dirty = False
+    w.close()
+    money.set_currency("TL")

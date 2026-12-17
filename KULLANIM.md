@@ -1,24 +1,45 @@
-# STEP Maliyet – kullanım kılavuzu
+# RS KMM – Kullanım Kılavuzu
 
-STEP dosyasından hammadde, CNC işlem listesi, tezgah süreleri ve birim maliyet çıkaran, **internetsiz** çalışan masaüstü programı.
+STEP dosyasından hammadde, CNC işlem listesi, kullanılan takımlar, tezgah süreleri ve birim maliyet çıkaran, **internetsiz** çalışan masaüstü programı.
 
 ## Kurulum
 
-1. `StepMaliyet-windows.zip` dosyasını bir klasöre açın.
-2. `StepMaliyet\StepMaliyet.exe` dosyasını çalıştırın. Kurulum veya internet gerekmez.
+1. `RS-KMM-windows.zip` dosyasını bir klasöre açın.
+2. `RS-KMM\RS-KMM.exe` dosyasını çalıştırın. Kurulum veya internet gerekmez.
    Windows "bilinmeyen yayımcı" uyarısı verirse *Ek bilgi → Yine de çalıştır* deyin.
+
+## Menüler
+
+| Menü | İçerik |
+|---|---|
+| **Dosya** | Yeni Maliyet Analizi (yeni sekme), STEP Aç, Analiz Aç, Kaydet, Farklı Kaydet, Rapor Oluştur, Toplu Rapor Oluştur (PDF), Sekmeyi Kapat, Çıkış |
+| **Ayarlar** | Maliyetler, Kalibrasyon (tüm parçalar için ortak), Rapor Çıktı Formatı (PDF / Excel), Para Birimi (TL / Euro / Dolar), Ayarları Kaydet |
+| **Görünüm** | Sığdır, Ön, Arka, Sol, Sağ, Üst, Alt, İzometrik |
+
+### Birden fazla parça
+
+*Dosya → Yeni Maliyet Analizi* yeni bir sekme açar; o sekmeye *Dosya → STEP Aç* ile parça yüklenir. Sekmeler arasında gezerek parçaları kapatmadan karşılaştırabilirsiniz.
+*Kaydet* analizi (STEP yolu, malzeme, adet, ek işlemler, seçili rota, diş düzenlemeleri, keskin köşeler) `.smaliyet` dosyasına yazar; *Analiz Aç* ile geri açılır. STEP dosyası aynı yerde durmalıdır.
+
+### Rapor
+
+Her sekmenin sağ altındaki **Rapor Oluştur** düğmesi seçili rotanın raporunu verir. Varsayılan PDF'tir; Excel için *Ayarlar → Rapor Çıktı Formatı → Excel*.
+*Dosya → Toplu Rapor Oluştur (PDF)* açılan pencerede seçtiğiniz sekmeleri tek PDF'te toplar (başta özet tablo, sonra her parça ayrı sayfa).
+
+### Para birimi
+
+Hesaplar TL ile yapılır; *Ayarlar → Para Birimi* ile tüm tutarlar Euro veya Dolar olarak gösterilir (kurlar Maliyetler penceresinde).
 
 ## Bir parçanın maliyeti
 
-1. **STEP aç** (Ctrl+O) ya da dosyayı pencereye sürükleyin.
+1. **STEP Aç** (Ctrl+O) ya da dosyayı pencereye sürükleyin.
 2. **Malzeme** seçin. Malzeme her parça için hazır listeden elle seçilir; seçilmeden maliyet hesaplanmaz.
-3. **Adet** ve gerekiyorsa **Ek işlemler**i (eloksal, galvaniz, ısıl işlem) seçin.
-4. **Hesap modu**:
-   - *Manuel / TXT değerleri*: Maliyetler sekmesindeki değerler aynen kullanılır.
-   - *Optimize*: Kalibrasyon sekmesine girilen bilinen parçalardan öğrenilen tezgah katsayıları uygulanır.
+3. **Adet** ve gerekiyorsa **Ek İşlemler**i (Eloksal, Galvaniz, Isıl İşlem, Alodin Kaplama, Pasivasyon) seçin.
+4. **Hesap Modu**:
+   - *Manuel / TXT Değerleri*: Maliyetler penceresindeki değerler aynen kullanılır.
+   - *Optimize*: Kalibrasyon penceresine girilen bilinen parçalardan öğrenilen tezgah katsayıları uygulanır.
 5. Sonuç: önerilen (en ucuz) rota, birim maliyet, kâr dahil teklif, rotalar arası ortalama ve aralık, adet tablosu.
-6. **İşlemler** sekmesinde tezgah ve bağlama bazında işlem listesi ve süreler görünür.
-7. **PDF rapor** / **Excel rapor** ile teklifi kaydedin.
+6. **İşlemler** sekmesinde tezgah, bağlama, işlem, **takım** (ör. 12'lik ve 6'lık parmak freze, Ø6,8 matkap + M8 kılavuz) ve süreler görünür; üstte rotada kullanılan takımların listesi vardır. Kaba freze çapı parça boyutuna, ince freze çapı en küçük iç radyusa göre seçilir.
 
 ### 3B fare kontrolleri (CATIA düzeni)
 
@@ -47,7 +68,7 @@ Ham parça → proses → ara ürün → … → Bitmiş parça.
 
 Kılavuz matkabı çapındaki delikler otomatik olarak dişli kabul edilir (ör. Ø6,8 → M8×1,25). 3B'de her dişli deliğin yanında mor renkle `M8 × 1,25 – 12` (diş, hatve, diş boyu mm) yazar. *Diş etiketleri* kutusu ile gizlenebilir.
 
-Program dişi yanlış okuduysa ya da STEP'te diş tanımlı değilse deliğe 3B'de tıklayın veya **Delikler / dişler** sekmesinde *Değiştir*e basın: standart metrik dişler (M1,6 … M36, kaba ve ince hatve) arasından seçin ya da *Dişsiz* yapın. Program bir deliği hiç tanımadıysa (listede yoksa) **Dişli delik ekle** düğmesine basın, 3B ekranda deliğin iç yüzeyine tıklayın: delik oluşturulur ve diş penceresi açılır (delik çapı kılavuz matkabı ya da diş üst çapı ise diş otomatik önerilir). Dişsiz okunan deliklerde satırdaki düğme **Diş tanımla** olarak görünür.
+Program dişi yanlış okuduysa ya da STEP'te diş tanımlı değilse deliğe 3B'de tıklayın veya **Delikler / Dişler** sekmesinde *Değiştir*e basın: standart metrik dişler (M1,6 … M36, kaba ve ince hatve) arasından seçin ya da *Dişsiz* yapın. Program bir deliği hiç tanımadıysa (listede yoksa) **Dişli Delik Ekle** düğmesine basın, 3B ekranda deliğin iç yüzeyine tıklayın: delik oluşturulur ve diş penceresi açılır (delik çapı kılavuz matkabı ya da diş üst çapı ise diş otomatik önerilir). Dişsiz okunan deliklerde satırdaki düğme **Diş Tanımla** olarak görünür. Tabloda bir satır seçince o delik 3B'de mavi yanar (gerekirse bitmiş parçaya geçilir).
 
 Diş boyu delik derinliğinden kısa olabilir (ör. 5 mm kör delikte 3 mm diş); matkap süresi delik derinliğiyle, kılavuz süresi diş boyuyla hesaplanır.
 
@@ -56,12 +77,12 @@ Diş boyu delik derinliğinden kısa olabilir (ör. 5 mm kör delikte 3 mm diş)
 Tasarımda keskin bırakılmış iç köşeler, parmak frezenin bırakacağı **minimum radyusla** işlenmiş kabul edilir (varsayılan R3, Keskin köşeler sekmesinden değişir). Bunlar için ek bağlama, özel takım veya özel proses hesaplanmaz.
 
 Bir köşenin gerçekten keskin kalması gerekiyorsa:
-- **Keskin köşeler** sekmesinde *Keskin kalsın* kutusunu işaretleyin, ya da
-- 3B ekranın altındaki **Keskin köşe seç** kutusunu açıp köşeye tıklayın (yeşile döner).
+- **Keskin Köşeler** sekmesinde *Keskin Kalsın* kutusunu işaretleyin, ya da
+- 3B ekranın altındaki **Keskin Köşe Seç** kutusunu açın; 3B altında ne yapmanız gerektiği sarı kutuda yazar. Köşeye tıklayın (yeşile döner).
 
 İşaretli her köşe için *Keskin iç köşe (erozyon)* ek gideri eklenir.
 
-## Maliyetler sekmesi
+## Maliyetler (Ayarlar → Maliyetler)
 
 Programın kullandığı bütün değerler burada görünür: kur, kâr ve fire oranı, malzeme fiyatları, tezgah saat ücretleri, hazırlık ve bağlama süreleri, atölye katsayıları, ek giderler, ham parça payları.
 
@@ -92,9 +113,9 @@ DIK ; Dik İşleme Merkezi ; 1100 ; TL/saat ; 60 ; 4 ; 1,0
 
 Tam örnek: `fiyatlar_ornek.txt`. Rota hesabında kullanılan tezgah kodları: `TORNA`, `CYTORNA`, `DIK`, `FREZE`, `BESEKSEN`.
 
-## Kalibrasyon (optimize modu)
+## Kalibrasyon (Ayarlar → Kalibrasyon)
 
-1. **Kalibrasyon** sekmesinde **Maliyet girdisi yap (bilinen parça)**'ya basın.
+1. *Ayarlar → Kalibrasyon* penceresinde **Maliyet Girdisi Yap (Bilinen Parça)**'ya basın.
 2. Gerçek maliyetini bildiğiniz parçanın STEP dosyasını, malzemesini, adedini ve birim maliyetini girin (kâr dahil fiyatsa kutuyu işaretleyin).
 3. Program kendi tahminini gerçek maliyetle karşılaştırır. 1-2 parçada tüm tezgahlar için tek katsayı, 3 ve üzeri parçada tezgah başına katsayı öğrenir; parça sayısı arttıkça katsayılar daha serbest ayarlanır.
 4. Örnekler otomatik kaydedilir. Kullanmak için Hesap modu: **Optimize**.

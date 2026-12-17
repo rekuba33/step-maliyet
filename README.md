@@ -1,4 +1,4 @@
-# STEP Maliyet
+# RS KMM (STEP Maliyet)
 
 STEP dosyasından hammadde maliyeti, CNC işlem listesi, tezgah süreleri ve birim maliyet çıkaran internetsiz Windows masaüstü aracı (Python + OpenCascade + PySide6).
 

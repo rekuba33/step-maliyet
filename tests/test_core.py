@@ -213,7 +213,7 @@ def test_squared_block_route_has_intermediate(S, block):
     r = next(r for r in ev.results if r.route.machines == ["FREZE", "DIK"])
     st = build_stages(block, r, ev)
     assert [s.kind for s in st] == ["ham", "proses", "ara", "proses", "son"]
-    assert st[2].title == "Freze sonrası" and st[2].shape is not None
+    assert st[2].title == "Freze Sonrası" and st[2].shape is not None
 
 
 def test_add_hole_from_face(S):

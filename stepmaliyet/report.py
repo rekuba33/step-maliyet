@@ -8,9 +8,11 @@ from importlib import resources
 from .process import MACHINE_NAMES
 
 
+from . import money
+
+
 def tl(x: float) -> str:
-    s = f"{x:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-    return f"{s} TL"
+    return money.fmt(x)
 
 
 def num(x: float, d: int = 1) -> str:
@@ -25,6 +27,11 @@ class ReportContext:
     material: str
     qty: int
     image: str | None = None
+    result: object = None        # seçili rota sonucu (yoksa en ucuz)
+
+    @property
+    def chosen(self):
+        return self.result or self.evaluation.best
 
 
 def _rows(ctx: ReportContext):
@@ -34,27 +41,28 @@ def _rows(ctx: ReportContext):
     e = R.extents
     dims = f"Ø{num(e[0])} × {num(e[2])} mm" if R.part_class == "donel" else \
         f"{num(e[0])} × {num(e[1])} × {num(e[2])} mm"
+    b = ctx.chosen
     info = [
         ("Parça", pa.name), ("Tarih", date.today().strftime("%d.%m.%Y")),
         ("Malzeme", f"{mat.name} ({mat.code})"), ("Adet", str(ctx.qty)),
         ("Tip", "Dönel" if R.part_class == "donel" else "Prizmatik"), ("Ölçüler", dims),
-        ("Parça ağırlığı", f"{num(G.volume / 1e6 * mat.density, 3)} kg"),
-        ("Ham parça", f"{R.stock.label()} ({num(ev.best.material_kg, 3)} kg)"),
-        ("Delik / diş", f"{len(R.holes)} / {sum(1 for h in R.holes if h.thread)}"),
-        ("Keskin iç köşe", f"{len(R.corners)} (keskin kalacak: {pa.sharp_count()}, diğerleri "
+        ("Parça Ağırlığı", f"{num(G.volume / 1e6 * mat.density, 3)} kg"),
+        ("Ham Parça", f"{R.stock.label()} ({num(b.material_kg, 3)} kg)"),
+        ("Delik / Diş", f"{len(R.holes)} / {sum(1 for h in R.holes if h.thread)}"),
+        ("Keskin İç Köşe", f"{len(R.corners)} (keskin kalacak: {pa.sharp_count()}, diğerleri "
                            f"R{num(st.params.min_corner_radius)} kabul)"),
-        ("Hesap modu", "Optimize (kalibrasyon)" if ev.mode == "optimize" else "Manuel / TXT değerleri"),
-        ("Fiyat kaynağı", st.prices.source),
+        ("Hesap Modu", "Optimize (Kalibrasyon)" if ev.mode == "optimize" else "Manuel / TXT Değerleri"),
+        ("Fiyat Kaynağı", st.prices.source),
     ]
-    b = ev.best
     cost = [("Hammadde", b.material_cost)]
     for m in b.machines:
         cost.append((f"{m.name} ({num(m.run_min)} dk)", m.run_cost))
     for m in b.machines:
-        cost.append((f"{m.name} hazırlık ({num(m.setup_min, 0)} dk ÷ {b.qty})", m.setup_cost / b.qty))
+        cost.append((f"{m.name} Hazırlık ({num(m.setup_min, 0)} dk ÷ {b.qty})", m.setup_cost / b.qty))
     cost += list(b.extras)
     routes = [(r.route.name, r.total_minutes, r.unit_cost, r.unit_price) for r in ev.results]
-    ops = [(MACHINE_NAMES.get(o.machine, o.machine), o.setup_no, o.name, o.detail, o.minutes) for o in b.route.ops]
+    ops = [(MACHINE_NAMES.get(o.machine, o.machine), o.setup_no, o.name, o.detail, o.minutes, o.tool)
+           for o in b.route.ops]
     return info, cost, routes, ops
 
 
@@ -69,59 +77,63 @@ def write_xlsx(ctx: ReportContext, path: str):
     ws.title = "Özet"
     bold = Font(bold=True)
     head = PatternFill("solid", fgColor="DDE3EC")
-    ws.append(["STEP Maliyet – teklif özeti"])
+    ws.append(["RS KMM – Teklif Özeti"])
     ws["A1"].font = Font(bold=True, size=14)
     ws.append([])
     for k, v in info:
         ws.append([k, v])
     ws.append([])
-    ws.append(["Maliyet kırılımı (önerilen rota: " + ev.best.route.name + ")", "TL/parça"])
+    b = ctx.chosen
+    ws.append(["Maliyet Kırılımı (Rota: " + b.route.name + ")", f"{money.symbol()}/Parça"])
     for c in ws[ws.max_row]:
         c.font, c.fill = bold, head
     for k, v in cost:
-        ws.append([k, round(v, 2)])
-    ws.append(["Birim maliyet", round(ev.best.unit_cost, 2)])
+        ws.append([k, round(money.convert(v), 2)])
+    ws.append(["Birim Maliyet", round(money.convert(b.unit_cost), 2)])
     ws[ws.max_row][0].font = ws[ws.max_row][1].font = bold
-    ws.append(["Teklif birim fiyatı (kâr dahil)", round(ev.best.unit_price, 2)])
+    ws.append(["Teklif Birim Fiyatı (Kâr Dahil)", round(money.convert(b.unit_price), 2)])
     ws[ws.max_row][0].font = ws[ws.max_row][1].font = bold
     ws.append([])
-    ws.append(["Adet", "Birim maliyet", "Teklif"])
+    ws.append(["Adet", "Birim Maliyet", "Teklif"])
     for c in ws[ws.max_row]:
         c.font, c.fill = bold, head
     for q, c, p in ev.qty_table:
-        ws.append([q, round(c, 2), round(p, 2)])
+        ws.append([q, round(money.convert(c), 2), round(money.convert(p), 2)])
     ws.column_dimensions["A"].width = 52
     ws.column_dimensions["B"].width = 40
     ws.column_dimensions["C"].width = 16
     for row in ws.iter_rows(min_col=2, max_col=3):
         for c in row:
             if isinstance(c.value, float):
-                c.number_format = '#,##0.00 "TL"'
+                c.number_format = f'#,##0.00 "{money.symbol()}"'
                 c.alignment = Alignment(horizontal="right")
 
     w2 = wb.create_sheet("Rotalar")
-    w2.append(["Rota", "Süre dk/parça", "Birim maliyet", "Teklif"])
+    w2.append(["Rota", "Süre dk/Parça", "Birim Maliyet", "Teklif"])
     for c in w2[1]:
         c.font, c.fill = bold, head
     for r in routes:
-        w2.append([r[0], round(r[1], 2), round(r[2], 2), round(r[3], 2)])
+        w2.append([r[0], round(r[1], 2), round(money.convert(r[2]), 2), round(money.convert(r[3]), 2)])
     w2.column_dimensions["A"].width = 34
 
     w3 = wb.create_sheet("İşlemler")
-    w3.append(["Tezgah", "Bağlama", "İşlem", "Ayrıntı", "dk/parça"])
+    w3.append(["Tezgah", "Bağlama", "İşlem", "Takım", "Ayrıntı", "dk/Parça"])
     for c in w3[1]:
         c.font, c.fill = bold, head
     for o in ops:
-        w3.append([o[0], o[1], o[2], o[3], round(o[4], 3)])
-    for col, wd in zip("ABCDE", (24, 9, 30, 50, 10)):
+        w3.append([o[0], o[1], o[2], o[5], o[3], round(o[4], 3)])
+    w3.append([])
+    w3.append(["Kullanılan Takımlar", ", ".join(ctx.chosen.route.tool_list())])
+    for col, wd in zip("ABCDEF", (24, 9, 30, 34, 50, 10)):
         w3.column_dimensions[col].width = wd
 
     w4 = wb.create_sheet("Delikler")
-    w4.append(["Çap mm", "Derinlik mm", "Diş", "Tip"])
+    w4.append(["Çap mm", "Derinlik mm", "Diş", "Hatve", "Diş Boyu mm", "Tip"])
     for c in w4[1]:
         c.font, c.fill = bold, head
     for h in ctx.part.rec.holes:
-        w4.append([round(h.diameter, 2), round(h.depth, 2), h.thread or "", "boydan" if h.through else "kör"])
+        w4.append([round(h.diameter, 2), round(h.depth, 2), h.thread or "", h.pitch or "",
+                   round(h.thread_len, 1) if h.thread else "", "Boydan" if h.through else "Kör"])
     wb.save(path)
 
 
@@ -134,7 +146,7 @@ def _fonts():
         pdfmetrics.registerFont(TTFont("DejaVu-Bold", str(base.joinpath("DejaVuSans-Bold.ttf"))))
 
 
-def write_pdf(ctx: ReportContext, path: str):
+def _pdf_story(ctx: ReportContext, W):
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle
@@ -162,12 +174,10 @@ def write_pdf(ctx: ReportContext, path: str):
         t.setStyle(TableStyle(st))
         return t
 
-    doc = SimpleDocTemplate(path, pagesize=A4, leftMargin=16 * mm, rightMargin=16 * mm, topMargin=14 * mm,
-                            bottomMargin=14 * mm, title=f"{ctx.part.name} teklif")
-    W = A4[0] - 32 * mm
-    s = [Paragraph(f"Teklif özeti – {ctx.part.name}", h1),
-         Paragraph(f"Önerilen rota: <b>{ev.best.route.name}</b> · Birim maliyet <b>{tl(ev.best.unit_cost)}</b> · "
-                   f"Teklif birim fiyatı <b>{tl(ev.best.unit_price)}</b> ({ctx.qty} adet)", body), Spacer(1, 6)]
+    b = ctx.chosen
+    s = [Paragraph(f"Teklif Özeti – {ctx.part.name}", h1),
+         Paragraph(f"Rota: <b>{b.route.name}</b> · Birim Maliyet <b>{tl(b.unit_cost)}</b> · "
+                   f"Teklif Birim Fiyatı <b>{tl(b.unit_price)}</b> ({ctx.qty} adet)", body), Spacer(1, 6)]
     info_t = tbl([["Bilgi", ""]] + [[k, Paragraph(v, body)] for k, v in info], [38 * mm, None])
     if ctx.image:
         try:
@@ -178,26 +188,72 @@ def write_pdf(ctx: ReportContext, path: str):
             s.append(info_t)
     else:
         s.append(info_t)
-    s.append(Paragraph("Maliyet kırılımı", h2))
-    s.append(tbl([["Kalem", "TL/parça"]] + [[k, tl(v)] for k, v in cost]
-                 + [["Birim maliyet", tl(ev.best.unit_cost)],
-                    [f"Teklif birim fiyatı (kâr %{num(ctx.settings.prices.profit * 100, 0)})",
-                     tl(ev.best.unit_price)]], [W - 40 * mm, 40 * mm], (1,), 2))
-    s.append(Paragraph("Adet tablosu", h2))
-    s.append(tbl([["Adet", "Birim maliyet", "Teklif"]] + [[str(q), tl(c), tl(p)] for q, c, p in ev.qty_table],
+    s.append(Paragraph("Maliyet Kırılımı", h2))
+    s.append(tbl([["Kalem", f"{money.symbol()}/Parça"]] + [[k, tl(v)] for k, v in cost]
+                 + [["Birim Maliyet", tl(b.unit_cost)],
+                    [f"Teklif Birim Fiyatı (Kâr %{num(ctx.settings.prices.profit * 100, 0)})",
+                     tl(b.unit_price)]], [W - 40 * mm, 40 * mm], (1,), 2))
+    s.append(Paragraph("Adet Tablosu (En Ucuz Rota)", h2))
+    s.append(tbl([["Adet", "Birim Maliyet", "Teklif"]] + [[str(q), tl(c), tl(p)] for q, c, p in ev.qty_table],
                  [30 * mm, 45 * mm, 45 * mm], (0, 1, 2)))
-    s.append(Paragraph("Rota karşılaştırması", h2))
-    s.append(tbl([["Rota", "dk/parça", "Birim maliyet", "Teklif"]]
+    s.append(Paragraph("Rota Karşılaştırması", h2))
+    s.append(tbl([["Rota", "dk/Parça", "Birim Maliyet", "Teklif"]]
                  + [[r[0], num(r[1]), tl(r[2]), tl(r[3])] for r in routes],
                  [W - 105 * mm, 25 * mm, 40 * mm, 40 * mm], (1, 2, 3)))
     lo, hi = ev.low_high
     s.append(Paragraph(f"Rotalar arası ortalama {tl(ev.average)}, aralık {tl(lo)} – {tl(hi)}.", body))
-    s.append(Paragraph("İşlem listesi (önerilen rota)", h2))
-    s.append(tbl([["Tezgah", "Bğl.", "İşlem", "Ayrıntı", "dk"]]
-                 + [[o[0], str(o[1]), o[2], Paragraph(o[3], body), num(o[4], 2)] for o in ops],
-                 [34 * mm, 10 * mm, 42 * mm, W - 104 * mm, 18 * mm], (1, 4)))
+    s.append(Paragraph("İşlem Listesi", h2))
+    s.append(tbl([["Tezgah", "Bğl.", "İşlem", "Takım", "Ayrıntı", "dk"]]
+                 + [[Paragraph(o[0], body), str(o[1]), Paragraph(o[2], body), Paragraph(o[5], body),
+                     Paragraph(o[3], body), num(o[4], 2)] for o in ops],
+                 [26 * mm, 9 * mm, 34 * mm, 38 * mm, W - 121 * mm, 14 * mm], (1, 5)))
+    s.append(Paragraph("Kullanılan Takımlar: " + ", ".join(b.route.tool_list()), body))
     s.append(Spacer(1, 8))
     s.append(Paragraph("Süreler talaş hacmi, işlenen alan ve delik ölçülerinden tahmin edilmiştir; takım yolu "
                        "(CAM) hesabı değildir. Keskin bırakılmış iç köşeler, işaretlenmedikçe minimum radyusla "
-                       "işlenmiş kabul edilir. STEP Maliyet ile hazırlanmıştır.", small))
-    doc.build(s)
+                       "işlenmiş kabul edilir. RS KMM ile hazırlanmıştır.", small))
+    return s
+
+
+def _doc(path, title):
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.units import mm
+    from reportlab.platypus import SimpleDocTemplate
+    doc = SimpleDocTemplate(path, pagesize=A4, leftMargin=16 * mm, rightMargin=16 * mm, topMargin=14 * mm,
+                            bottomMargin=14 * mm, title=title)
+    return doc, A4[0] - 32 * mm
+
+
+def write_pdf(ctx: ReportContext, path: str):
+    doc, W = _doc(path, f"{ctx.part.name} teklif")
+    doc.build(_pdf_story(ctx, W))
+
+
+def write_pdf_many(ctxs: list[ReportContext], path: str):
+    """Toplu rapor: her parça yeni sayfada, başta özet tablo."""
+    from reportlab.lib import colors
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import PageBreak, Paragraph, Spacer, Table, TableStyle
+    _fonts()
+    doc, W = _doc(path, "Toplu teklif")
+    h1 = ParagraphStyle("h1", fontName="DejaVu-Bold", fontSize=16, leading=20, spaceAfter=6)
+    rows = [["Parça", "Malzeme", "Adet", "Rota", "Birim Maliyet", "Teklif", "Toplam Teklif"]]
+    total = 0.0
+    for c in ctxs:
+        b = c.chosen
+        rows.append([c.part.name, c.material, str(c.qty), b.route.name, tl(b.unit_cost), tl(b.unit_price),
+                     tl(b.unit_price * c.qty)])
+        total += b.unit_price * c.qty
+    rows.append(["Toplam", "", "", "", "", "", tl(total)])
+    t = Table(rows, colWidths=[None, 20 * mm, 12 * mm, 40 * mm, 25 * mm, 25 * mm, 28 * mm], repeatRows=1)
+    t.setStyle(TableStyle([("FONTNAME", (0, 0), (-1, -1), "DejaVu"), ("FONTSIZE", (0, 0), (-1, -1), 8),
+                           ("FONTNAME", (0, 0), (-1, 0), "DejaVu-Bold"), ("FONTNAME", (0, -1), (-1, -1), "DejaVu-Bold"),
+                           ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#DDE3EC")),
+                           ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#B8C0CC")),
+                           ("ALIGN", (2, 0), (2, -1), "RIGHT"), ("ALIGN", (4, 0), (-1, -1), "RIGHT")]))
+    story = [Paragraph(f"Toplu Teklif – {len(ctxs)} Parça", h1), Spacer(1, 4), t]
+    for c in ctxs:
+        story.append(PageBreak())
+        story += _pdf_story(c, W)
+    doc.build(story)

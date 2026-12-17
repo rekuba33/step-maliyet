@@ -33,8 +33,8 @@ pyz = PYZ(a.pure)
 exe = EXE(
     pyz, a.scripts, [],
     exclude_binaries=True,
-    name="StepMaliyet",
+    name="RS-KMM",
     console=False,
     icon=None,
 )
-coll = COLLECT(exe, a.binaries, a.datas, name="StepMaliyet")
+coll = COLLECT(exe, a.binaries, a.datas, name="RS-KMM")

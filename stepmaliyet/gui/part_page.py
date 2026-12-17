@@ -1,0 +1,859 @@
+"""Bir maliyet analizi sekmesi: 3B görüntü + işlem ağacı + parça sekmeleri."""
+from __future__ import annotations
+
+import json
+import traceback
+from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QFont
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
+                               QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QMenu, QMessageBox, QPushButton,
+                               QSpinBox, QSplitter, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
+
+from .. import stages as stagemod
+from ..analysis import PartAnalysis, analyse_file
+from ..process import MACHINE_NAMES
+from ..settings import MODE_MANUAL, MODE_OPTIMIZED
+from .common import _item, _table, num, tl
+from .dialogs import ThreadDialog
+from .viewer import Viewer
+
+TASK_CORNER = "Parça üzerinde keskin kalmasını istediğiniz köşelere tıklayın (maliyeti artırır). Bitirmek için " \
+              "Keskin Köşe Seç kutusunu kapatın."
+TASK_HOLE = "Diş tanımlamak istediğiniz deliğin iç yüzeyine tıklayın. Bitirmek için Dişli Delik Ekle düğmesine " \
+            "tekrar basın."
+PROJECT_EXT = "smaliyet"
+
+
+class PartPage(QWidget):
+    """Tek parça analizi. Ayarlar ve durum çubuğu ana pencereden (win) gelir."""
+
+    def __init__(self, win, title: str = "Yeni Analiz"):
+        super().__init__()
+        self.win = win
+        self.title = title
+        self.project_path: str | None = None
+        self.part: PartAnalysis | None = None
+        self.evaluation = None
+        self.route_name = None      # kullanıcının seçtiği rota (yoksa en ucuz)
+        self.stages = []
+
+        split = QSplitter(Qt.Horizontal)
+        left = QWidget()
+        lv = QVBoxLayout(left)
+        lv.setContentsMargins(0, 0, 0, 0)
+        self.viewer = Viewer()
+        self.viewer.cornerClicked.connect(self.on_corner_clicked)
+        self.viewer.holeClicked.connect(self.edit_hole)
+        self.viewer.faceClicked.connect(self.on_face_for_hole)
+        self.viewer.tree.stateClicked.connect(self.on_tree_state)
+        self.viewer.tree.processClicked.connect(self.on_tree_process)
+        lv.addWidget(self.viewer, 1)
+        self.lbl_task = QLabel("")
+        self.lbl_task.setWordWrap(True)
+        self.lbl_task.setStyleSheet("background:#fff4d6; color:#6b4a00; border:1px solid #e8c56a; "
+                                    "border-radius:4px; padding:6px 8px; font-weight:bold")
+        self.lbl_task.setVisible(False)
+        lv.addWidget(self.lbl_task)
+        vb = QHBoxLayout()
+        self.cb_stock = QCheckBox("Ham Parçayı Göster")
+        self.cb_stock.setChecked(True)
+        self.cb_stock.toggled.connect(self.viewer.toggle_stock)
+        self.cb_pick = QCheckBox("Keskin Köşe Seç")
+        self.cb_pick.toggled.connect(self.set_corner_mode)
+        self.cb_labels = QCheckBox("Diş Etiketleri")
+        self.cb_labels.setChecked(True)
+        self.cb_labels.toggled.connect(self.viewer.set_labels)
+        for w in (self.cb_stock, self.cb_pick, self.cb_labels):
+            vb.addWidget(w)
+        vb.addStretch(1)
+        legend = QLabel("<span style='color:#dc3232'>■</span> Radyuslu Kabul  "
+                        "<span style='color:#14965a'>■</span> Keskin Kalacak  "
+                        "<span style='color:#e8be5a'>■</span> Delik  "
+                        "<span style='color:#cd37a0'>■</span> Dişli Delik  "
+                        "<span style='color:#00a0e6'>■</span> Seçili Delik")
+        vb.addWidget(legend)
+        lv.addLayout(vb)
+        hint = QLabel("Orta Tuş: Kaydır · Orta + Sağ Basılı: Döndür · Orta Basılıyken Sağ Tıkla Bırak ve Orta ile "
+                      "Sürükle: Yakınlaştır · Orta Tık: Merkeze Al · Deliğe Sol Tık: Diş Düzenle")
+        hint.setStyleSheet("color:#667; font-size:11px")
+        hint.setWordWrap(True)
+        lv.addWidget(hint)
+        split.addWidget(left)
+
+        right = QWidget()
+        rv = QVBoxLayout(right)
+        rv.setContentsMargins(0, 0, 0, 0)
+        self.tabs = QTabWidget()
+        self.tabs.addTab(self._build_part_tab(), "Parça ve Maliyet")
+        self.tabs.addTab(self._build_ops_tab(), "İşlemler")
+        self.tabs.addTab(self._build_holes_tab(), "Delikler / Dişler")
+        self.tabs.addTab(self._build_corner_tab(), "Keskin Köşeler")
+        self.tabs.setUsesScrollButtons(True)
+        rv.addWidget(self.tabs, 1)
+        rb = QHBoxLayout()
+        rb.addStretch(1)
+        self.btn_report = QPushButton("Rapor Oluştur")
+        self.btn_report.setMinimumHeight(32)
+        self.btn_report.setStyleSheet("QPushButton { font-weight:bold; padding:4px 18px; }")
+        self.btn_report.clicked.connect(lambda: self.export_report(None))
+        self.btn_report.setEnabled(False)
+        rb.addWidget(self.btn_report)
+        rv.addLayout(rb)
+        split.addWidget(right)
+        split.setStretchFactor(0, 3)
+        split.setStretchFactor(1, 2)
+        split.setSizes([820, 580])
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(split)
+        self.refresh_choices()
+        self.update_report_button()
+
+    # ------------------------------------------------------------ ortak
+    @property
+    def settings(self):
+        return self.win.settings
+
+    def status(self, msg: str, ms: int = 0):
+        self.win.statusBar().showMessage(msg, ms)
+
+    def update_report_button(self):
+        fmt = "PDF" if self.settings.report_format == "pdf" else "Excel"
+        self.btn_report.setText(f"Rapor Oluştur ({fmt})")
+
+    def refresh_choices(self):
+        """Malzeme listesi ve ek işlemler (fiyat listesi değişince)."""
+        pb = self.settings.prices
+        cur = self.cmb_mat.currentData()
+        self.cmb_mat.blockSignals(True)
+        self.cmb_mat.clear()
+        self.cmb_mat.addItem("— Malzeme Seçin —", None)
+        for code, m in pb.materials.items():
+            self.cmb_mat.addItem(f"{m.name} ({code})", code)
+        idx = self.cmb_mat.findData(cur) if cur else -1
+        self.cmb_mat.setCurrentIndex(max(idx, 0))
+        self.cmb_mat.blockSignals(False)
+        prev = {k for k, c in self.extra_checks.items() if c.isChecked()}
+        for c in self.extra_checks.values():
+            c.setParent(None)
+        self.extra_checks.clear()
+        for i, (code, e) in enumerate(x for x in pb.extras.items() if x[0] not in ("CAPAK", "KESKIN_KOSE")):
+            c = QCheckBox(e.name)
+            c.setChecked(code in prev)
+            c.toggled.connect(self.recalc)
+            self.extra_lay.addWidget(c, i // 3, i % 3)
+            self.extra_checks[code] = c
+        self.sp_radius.blockSignals(True)
+        self.sp_radius.setValue(self.settings.params.min_corner_radius)
+        self.sp_radius.blockSignals(False)
+        self.cmb_mode.blockSignals(True)
+        self.cmb_mode.blockSignals(False)
+
+    def set_corner_mode(self, on: bool):
+        if on:
+            self.btn_add_hole.setChecked(False)
+            self._show_final()
+        self.viewer.set_pick_mode(on)
+        self._update_task()
+
+    def _update_task(self):
+        msg = TASK_CORNER if self.cb_pick.isChecked() else TASK_HOLE if self.btn_add_hole.isChecked() else ""
+        self.lbl_task.setText(msg)
+        self.lbl_task.setVisible(bool(msg))
+
+    def _show_final(self):
+        """3B'de bitmiş parçayı göster (işlem ağacında başka hal seçiliyse)."""
+        if self.part is None:
+            return
+        if self.stages:
+            last = len(self.stages) - 1
+            if self.viewer.tree.selected != last:
+                self.viewer.tree.set_selected(last)
+        self.viewer.show_stage(None, "son")
+
+    def _build_part_tab(self):
+        w = QWidget()
+        v = QVBoxLayout(w)
+        g = QGroupBox("Girdiler")
+        f = QFormLayout(g)
+        self.lbl_file = QLabel("—")
+        self.lbl_file.setWordWrap(True)
+        f.addRow("Dosya", self.lbl_file)
+        self.cmb_body = QComboBox()
+        self.cmb_body.currentIndexChanged.connect(self.on_body_changed)
+        self.cmb_body.setVisible(False)
+        self.lbl_body = QLabel("Gövde")
+        self.lbl_body.setVisible(False)
+        f.addRow(self.lbl_body, self.cmb_body)
+        self.cmb_mat = QComboBox()
+        self.cmb_mat.currentIndexChanged.connect(self.recalc)
+        f.addRow("Malzeme *", self.cmb_mat)
+        self.sp_qty = QSpinBox()
+        self.sp_qty.setRange(1, 1_000_000)
+        self.sp_qty.setValue(10)
+        self.sp_qty.valueChanged.connect(self.recalc)
+        f.addRow("Adet", self.sp_qty)
+        self.cmb_mode = QComboBox()
+        self.cmb_mode.addItem("Manuel / TXT Değerleri", MODE_MANUAL)
+        self.cmb_mode.addItem("Optimize (Bilinen Parçalardan Öğrenilen)", MODE_OPTIMIZED)
+        self.cmb_mode.currentIndexChanged.connect(self.on_mode_changed)
+        f.addRow("Hesap Modu", self.cmb_mode)
+        self.extra_box = QWidget()
+        self.extra_lay = QGridLayout(self.extra_box)
+        self.extra_lay.setContentsMargins(0, 0, 0, 0)
+        self.extra_checks: dict[str, QCheckBox] = {}
+        f.addRow("Ek İşlemler", self.extra_box)
+        v.addWidget(g)
+
+        g2 = QGroupBox("Parça")
+        f2 = QFormLayout(g2)
+        self.lbl_class = QLabel("—")
+        self.lbl_dims = QLabel("—")
+        self.lbl_vol = QLabel("—")
+        self.lbl_stock = QLabel("—")
+        self.lbl_feat = QLabel("—")
+        self.lbl_feat.setWordWrap(True)
+        for k, l in (("Tip", self.lbl_class), ("Ölçüler", self.lbl_dims), ("Hacim / Ağırlık", self.lbl_vol),
+                     ("Ham Parça", self.lbl_stock), ("Özellikler", self.lbl_feat)):
+            f2.addRow(k, l)
+        v.addWidget(g2)
+
+        g3 = QGroupBox("Rotalar (Ucuzdan Pahalıya)")
+        v3 = QVBoxLayout(g3)
+        self.tbl_routes = _table(["Rota", "Süre dk/Parça", "Hazırlık dk/İş", "Birim Maliyet", "Teklif (Kâr Dahil)"])
+        self.tbl_routes.setMaximumHeight(140)
+        self.tbl_routes.itemSelectionChanged.connect(self.show_ops)
+        v3.addWidget(self.tbl_routes)
+        self.lbl_summary = QLabel("Dosya menüsünden STEP Aç ile bir parça açın.")
+        self.lbl_summary.setWordWrap(True)
+        fnt = QFont()
+        fnt.setPointSize(11)
+        self.lbl_summary.setFont(fnt)
+        v3.addWidget(self.lbl_summary)
+        v.addWidget(g3)
+
+        g4 = QGroupBox("Maliyet Kırılımı (Seçili Rota) ve Adet Tablosu (En Ucuz Rota)")
+        h4 = QHBoxLayout(g4)
+        self.tbl_break = _table(["Kalem", "Tutar / Parça"])
+        self.tbl_qty = _table(["Adet", "Birim Maliyet", "Teklif"], stretch_col=None)
+        h4.addWidget(self.tbl_break, 3)
+        h4.addWidget(self.tbl_qty, 2)
+        v.addWidget(g4, 1)
+        self.lbl_warn = QLabel("")
+        self.lbl_warn.setWordWrap(True)
+        self.lbl_warn.setStyleSheet("color:#a05a00")
+        v.addWidget(self.lbl_warn)
+        return w
+
+    def _build_ops_tab(self):
+        w = QWidget()
+        v = QVBoxLayout(w)
+        self.lbl_ops = QLabel("Seçili rotanın işlem listesi. Rota tablosundan başka bir rota seçebilirsiniz.")
+        self.lbl_ops.setWordWrap(True)
+        v.addWidget(self.lbl_ops)
+        self.tbl_ops = _table(["Tezgah", "Bağlama", "İşlem", "Takım", "Ayrıntı", "dk/Parça"], stretch_col=4)
+        self.tbl_ops.itemSelectionChanged.connect(self.on_ops_selected)
+        v.addWidget(self.tbl_ops, 1)
+        self.lbl_ops_total = QLabel("")
+        v.addWidget(self.lbl_ops_total)
+        return w
+
+    def _build_holes_tab(self):
+        w = QWidget()
+        v = QVBoxLayout(w)
+        t = QLabel("Programın bulduğu delikler. Dişli delikler 3B ekranda <span style='color:#cd37a0'><b>eflatun"
+                   "</b></span> renkte ve yanında diş bilgisiyle (M3 x 0,5 - 4: diş, hatve, diş boyu) görünür. "
+                   "Yanlış okunan dişi düzeltmek için satırdaki <b>Değiştir</b>'e, dişsiz okunan deliğe "
+                   "<b>Diş Tanımla</b>'ya ya da 3B ekranda deliğe tıklayın. Program deliği hiç tanımadıysa "
+                   "<b>Dişli Delik Ekle</b> ile 3B'de deliğin iç yüzeyini seçin. Diş boyu delik derinliğinden kısa olabilir.")
+        t.setWordWrap(True)
+        v.addWidget(t)
+        self.tbl_holes = _table(["No", "Çap mm", "Derinlik mm", "Tip", "Diş", "Hatve", "Diş Boyu mm", "Not", ""],
+                                stretch_col=7)
+        self.tbl_holes.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.tbl_holes.itemSelectionChanged.connect(self.on_hole_selected)
+        v.addWidget(self.tbl_holes, 1)
+        hb = QHBoxLayout()
+        self.lbl_holes = QLabel("")
+        hb.addWidget(self.lbl_holes, 1)
+        self.btn_add_hole = QPushButton("Dişli Delik Ekle")
+        self.btn_add_hole.setCheckable(True)
+        self.btn_add_hole.setStyleSheet("QPushButton:checked { background: #cd37a0; color: white; font-weight: bold; }")
+        self.btn_add_hole.setToolTip("Programın delik olarak tanımadığı ya da dişsiz okuduğu bir deliğe diş tanımlar. "
+                                     "Düğme basılıyken 3B ekranda deliğin iç yüzeyine tıklayın.")
+        self.btn_add_hole.toggled.connect(self.set_add_hole_mode)
+        hb.addWidget(self.btn_add_hole)
+        v.addLayout(hb)
+        return w
+
+    def set_add_hole_mode(self, on: bool):
+        if on:
+            self.cb_pick.setChecked(False)
+            self._show_final()
+        self.viewer.add_hole_mode = on
+        if self.viewer.ok and self.viewer.analysis is not None:
+            self.viewer._activation()
+        self._update_task()
+
+    def on_hole_selected(self):
+        """Tabloda seçilen deliği 3B'de vurgula (gerekirse bitmiş parçaya geç)."""
+        if not self.part:
+            return
+        rows = {i.row() for i in self.tbl_holes.selectedIndexes()}
+        hs = self.part.rec.holes
+        if not rows or min(rows) >= len(hs):
+            self.viewer.highlight_hole(None)
+            return
+        self._show_final()
+        self.viewer.highlight_hole(hs[min(rows)].id)
+
+    def on_face_for_hole(self, fi: int):
+        from ..recognition import hole_from_face
+        from .. import threads as thr
+        if not self.part:
+            return
+        h = hole_from_face(self.part.geom, self.part.rec, fi)
+        if h is None:
+            self.status("Seçilen yüz bir delik iç yüzeyi (iç silindir) değil. "
+                                         "Deliğin içine tıklayın.", 6000)
+            return
+        if h in self.part.rec.holes:
+            self.edit_hole(h.id)
+            return
+        h.set_thread(*thr.guess(h.diameter))
+        d = ThreadDialog(h, self)
+        if not d.exec():
+            return
+        name, pitch, length = d.result_values()
+        h.set_thread(name, pitch, length)
+        self.part.rec.holes.append(h)
+        self._holes_changed()
+        self.tbl_holes.selectRow(len(self.part.rec.holes) - 1)
+        self.status(f"Delik {h.id} eklendi: " + (h.thread_text() or "dişsiz"), 6000)
+
+    def _holes_changed(self):
+        self.part.routes.clear()
+        self.part.__dict__.pop("_stage_shapes", None)
+        self.viewer.refresh_holes()
+        self.fill_holes()
+        self.fill_part_info()
+        self.recalc()
+
+    def fill_holes(self):
+        if not self.part:
+            return
+        hs = self.part.rec.holes
+        t = self.tbl_holes
+        t.setRowCount(len(hs))
+        for i, h in enumerate(hs):
+            note = h.thread_warning() or ("elle düzenlendi" if h.user_edited else "")
+            vals = [h.id, num(h.diameter, 2), num(h.depth, 2), "Boydan" if h.through else "Kör",
+                    h.thread or "—", num(h.pitch, 2) if h.thread else "", num(h.thread_len, 1) if h.thread else "",
+                    note]
+            for j, val in enumerate(vals):
+                it = _item(val, j in (0, 1, 2, 5, 6), bold=(j == 4 and bool(h.thread)))
+                if j == 4 and h.thread:
+                    it.setForeground(Qt.magenta)
+                t.setItem(i, j, it)
+            b = self._edit_button(lambda _=False, k=h.id: self.edit_hole(k))
+            if not h.thread:
+                b.setText("Diş Tanımla")
+            t.setCellWidget(i, 8, b)
+        n = sum(1 for h in hs if h.thread)
+        self.lbl_holes.setText(f"{len(hs)} delik, {n} dişli.")
+
+    def edit_hole(self, hid: int):
+        if not self.part:
+            return
+        h = next((x for x in self.part.rec.holes if x.id == hid), None)
+        if h is None:
+            return
+        self.tabs.setCurrentIndex(self.tabs.indexOf(self.tbl_holes.parentWidget()))
+        self.tbl_holes.selectRow(self.part.rec.holes.index(h))
+        d = ThreadDialog(h, self)
+        if not d.exec():
+            return
+        name, pitch, length = d.result_values()
+        h.set_thread(name, pitch, length)
+        h.user_edited = True
+        self._holes_changed()
+        self.status(f"Delik {hid}: " + (h.thread_text() or "dişsiz"), 5000)
+
+    # ------------------------------------------------------------ işlem ağacı
+
+    def current_result(self):
+        if not self.evaluation:
+            return None
+        for r in self.evaluation.results:
+            if r.route.name == self.route_name:
+                return r
+        return self.evaluation.results[0]
+
+    def rebuild_tree(self):
+        res = self.current_result()
+        if res is None or not self.part:
+            self.viewer.tree.set_stages([], {})
+            return
+        try:
+            self.stages = stagemod.build_stages(self.part, res, self.evaluation)
+        except Exception as exc:  # noqa: BLE001
+            self.status(f"İşlem ağacı oluşturulamadı: {exc}", 8000)
+            return
+        cache = self.part.__dict__.setdefault("_thumbs", {})
+        thumbs = {}
+        from .thumbs import render
+        for i, st in enumerate(self.stages):
+            if st.kind == "proses":
+                continue
+            key = f"{st.kind}:{st.title}"
+            if key not in cache:
+                try:
+                    col = (150, 175, 215) if st.kind == "ham" else (176, 184, 196)
+                    cache[key] = render(st.shape, (176, 88), col)
+                except Exception:  # noqa: BLE001
+                    cache[key] = None
+            thumbs[i] = cache[key]
+        sel = self.viewer.tree.selected
+        self.viewer.tree.set_stages(self.stages, thumbs)
+        if 0 <= sel < len(self.stages):
+            self.viewer.tree.set_selected(sel)
+
+    def on_tree_state(self, i: int):
+        st = self.stages[i]
+        self.viewer.show_stage(st.shape, st.kind)
+        self.tbl_ops.clearSelection()
+        self.status(f"3B görüntü: {st.title}", 4000)
+
+    def on_tree_process(self, i: int, pos):
+        st = self.stages[i]
+        self.select_ops_for(st.machine)
+        menu = QMenu(self)
+        menu.addSection("Bu adım için proses seçenekleri")
+        for name, cost, cur in st.alternatives:
+            a = menu.addAction(f"{'✓ ' if cur else '   '}{name}  ·  rota birim maliyeti {tl(cost)}")
+            a.setData(name)
+        chosen = menu.exec(pos)
+        self.viewer.repaint_3d()
+        if chosen and chosen.data() and chosen.data() != (self.current_result().route.name):
+            self.route_name = chosen.data()
+            self.select_route_row()
+            self.status(f"Rota değiştirildi: {self.route_name}", 5000)
+
+    def select_ops_for(self, machine: str | None):
+        if not machine:
+            return
+        self.tabs.setCurrentIndex(self.tabs.indexOf(self.tbl_ops.parentWidget()))
+        name = MACHINE_NAMES.get(machine, machine)
+        t = self.tbl_ops
+        t.blockSignals(True)
+        t.clearSelection()
+        t.setSelectionMode(QAbstractItemView.MultiSelection)
+        first = None
+        for r in range(t.rowCount()):
+            it = t.item(r, 0)
+            if it and it.text() == name:
+                t.selectRow(r)
+                first = r if first is None else first
+        t.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        t.blockSignals(False)
+        if first is not None:
+            t.scrollToItem(t.item(first, 0))
+
+    def on_ops_selected(self):
+        rows = {i.row() for i in self.tbl_ops.selectedIndexes()}
+        if not rows or not self.stages:
+            return
+        it = self.tbl_ops.item(min(rows), 0)
+        if it is None:
+            return
+        for i, st in enumerate(self.stages):
+            if st.kind == "proses" and MACHINE_NAMES.get(st.machine, st.machine) == it.text():
+                self.viewer.tree.set_selected(i)
+                break
+
+    def select_route_row(self):
+        names = [r.route.name for r in self.evaluation.results]
+        row = names.index(self.route_name) if self.route_name in names else 0
+        self.tbl_routes.selectRow(row)
+        self.show_ops()
+
+    def _build_corner_tab(self):
+        w = QWidget()
+        v = QVBoxLayout(w)
+        txt = QLabel("Tasarımda keskin bırakılmış iç köşeler, parmak frezenin bırakacağı <b>minimum radyusla</b> "
+                     "işlenmiş kabul edilir; bunlar için ek bağlama, özel takım veya özel proses hesaplanmaz. "
+                     "Gerçekten keskin kalması gereken köşeleri işaretleyin (listeden veya 3B ekranda "
+                     "'Keskin Köşe Seç' açıkken tıklayarak). İşaretli köşelere 'Keskin İç Köşe' ek gideri eklenir.")
+        txt.setWordWrap(True)
+        v.addWidget(txt)
+        h = QHBoxLayout()
+        h.addWidget(QLabel("Kabul Edilen Minimum İç Köşe Radyusu:"))
+        self.sp_radius = QDoubleSpinBox()
+        self.sp_radius.setRange(0.1, 50)
+        self.sp_radius.setSuffix(" mm")
+        self.sp_radius.setValue(self.settings.params.min_corner_radius)
+        self.sp_radius.valueChanged.connect(self.on_radius_changed)
+        h.addWidget(self.sp_radius)
+        h.addStretch(1)
+        v.addLayout(h)
+        self.tbl_corners = _table(["Keskin Kalsın", "Köşe", "Uzunluk mm", "Konum (x, y, z)"], stretch_col=3)
+        self.tbl_corners.itemChanged.connect(self.on_corner_item_changed)
+        self.tbl_corners.itemSelectionChanged.connect(self.on_corner_selected)
+        v.addWidget(self.tbl_corners, 1)
+        self.lbl_corners = QLabel("")
+        v.addWidget(self.lbl_corners)
+        return w
+
+    def _edit_button(self, cb):
+        b = QPushButton("Değiştir")
+        b.clicked.connect(cb)
+        return b
+
+    def load(self, path: str, body: int | None = None):
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        self.status(f"Okunuyor: {path}")
+        QApplication.processEvents()
+        try:
+            self.part = analyse_file(path, self.settings, body)
+        except Exception as exc:  # noqa: BLE001
+            QApplication.restoreOverrideCursor()
+            QMessageBox.critical(self, "Hata", f"Dosya analiz edilemedi:\n{exc}\n\n{traceback.format_exc()[-800:]}")
+            return
+        QApplication.restoreOverrideCursor()
+        pa = self.part
+        self.cb_pick.setChecked(False)
+        self.btn_add_hole.setChecked(False)
+        self.title = pa.name
+        self.win.page_renamed(self)
+        self.lbl_file.setText(path)
+        self.cmb_body.blockSignals(True)
+        self.cmb_body.clear()
+        if pa.body_count > 1:
+            for i in range(pa.body_count):
+                self.cmb_body.addItem(f"Gövde {i + 1}", i)
+            self.cmb_body.setCurrentIndex(pa.body_index)
+        self.cmb_body.blockSignals(False)
+        self.cmb_body.setVisible(pa.body_count > 1)
+        self.lbl_body.setVisible(pa.body_count > 1)
+        self.viewer.show_part(pa, self.cb_stock.isChecked())
+        self.fill_part_info()
+        self.fill_corners()
+        self.fill_holes()
+        self.route_name = None
+        self.viewer.tree.selected = -1
+        if body is None:
+            # her yeni parça için malzeme elle seçilir
+            self.cmb_mat.blockSignals(True)
+            self.cmb_mat.setCurrentIndex(0)
+            self.cmb_mat.blockSignals(False)
+        if not self.cmb_mat.currentData():
+            self.status("Malzeme seçin: maliyet malzeme seçilince hesaplanır.")
+        self.recalc()
+
+    def on_body_changed(self):
+        if self.part and self.cmb_body.currentData() is not None:
+            self.load(self.part.path, self.cmb_body.currentData())
+
+    def on_mode_changed(self):
+        self.settings.mode = self.cmb_mode.currentData()
+        self.win.recalc_all()
+
+    def on_radius_changed(self, v):
+        self.settings.params.min_corner_radius = v
+        self.win.mark_dirty()
+        self.fill_corners()
+
+    def fill_part_info(self):
+        pa = self.part
+        G, R = pa.geom, pa.rec
+        self.lbl_class.setText("Dönel (Torna)" if R.part_class == "donel" else "Prizmatik (Frezeleme)")
+        e = R.extents
+        if R.part_class == "donel":
+            self.lbl_dims.setText(f"Ø{num(e[0])} × {num(e[2])} mm")
+        else:
+            self.lbl_dims.setText(f"{num(e[0])} × {num(e[1])} × {num(e[2])} mm")
+        self.lbl_stock.setText(R.stock.label())
+        holes = len(R.holes)
+        threads = sum(1 for h in R.holes if h.thread)
+        parts = [f"{holes} delik ({threads} dişli)", f"{len(R.corners)} keskin iç köşe"]
+        if R.side_dirs:
+            parts.append(f"{len(R.side_dirs)} yan yön")
+        if R.angled_dirs:
+            parts.append(f"{len(R.angled_dirs)} açılı yön")
+        if R.freeform_area > 0:
+            parts.append(f"{num(R.freeform_area / 100)} cm² serbest yüzey")
+        if R.min_fillet:
+            parts.append(f"en küçük iç radyus R{num(R.min_fillet)}")
+        self.lbl_feat.setText(", ".join(parts))
+        warn = list(R.warnings)
+        if pa.body_count > 1:
+            warn.append(f"Dosyada {pa.body_count} gövde var; en büyüğü seçildi. Üstten değiştirebilirsiniz.")
+        self.lbl_warn.setText("\n".join(warn))
+
+    def update_mass(self):
+        if not self.part:
+            return
+        code = self.cmb_mat.currentData()
+        v = self.part.geom.volume
+        if code:
+            m = self.settings.prices.materials[code]
+            self.lbl_vol.setText(f"{num(v / 1000)} cm³ / {num(v / 1e6 * m.density, 3)} kg  "
+                                 f"(ham: {num(self.part.rec.stock.volume / 1e6 * m.density, 3)} kg)")
+        else:
+            self.lbl_vol.setText(f"{num(v / 1000)} cm³")
+
+    def recalc(self):
+        if not self.part:
+            return
+        self.update_mass()
+        code = self.cmb_mat.currentData()
+        if not code:
+            self.tbl_routes.setRowCount(0)
+            self.tbl_break.setRowCount(0)
+            self.tbl_qty.setRowCount(0)
+            self.lbl_summary.setText("<b>Malzeme seçin.</b> Her parça için malzeme hazır listeden elle seçilir.")
+            self.evaluation = None
+            self.viewer.tree.set_stages([], {})
+            self.btn_report.setEnabled(False)
+            return
+        extras = [k for k, c in self.extra_checks.items() if c.isChecked()]
+        try:
+            ev = self.part.evaluate(self.settings, code, self.sp_qty.value(), extras, self.cmb_mode.currentData())
+        except Exception as exc:  # noqa: BLE001
+            self.lbl_summary.setText(f"Hesaplanamadı: {exc}")
+            return
+        self.evaluation = ev
+        t = self.tbl_routes
+        t.blockSignals(True)
+        t.setRowCount(len(ev.results))
+        for i, r in enumerate(ev.results):
+            vals = [r.route.name, num(r.total_minutes), num(sum(m.setup_min for m in r.machines), 0),
+                    tl(r.unit_cost), tl(r.unit_price)]
+            for j, val in enumerate(vals):
+                t.setItem(i, j, _item(val, j >= 1, bold=(i == 0)))
+        names = [r.route.name for r in ev.results]
+        if self.route_name not in names:
+            self.route_name = None
+        t.selectRow(names.index(self.route_name) if self.route_name else 0)
+        t.blockSignals(False)
+        lo, hi = ev.low_high
+        mode = "optimize" if ev.mode == MODE_OPTIMIZED else "manuel/TXT"
+        cal = ""
+        if ev.mode == MODE_OPTIMIZED:
+            cal = f" · {ev.calib.n} kalibrasyon örneği" if ev.calib and ev.calib.n else \
+                " · <span style='color:#a05a00'>kalibrasyon örneği yok, manuel değerler kullanıldı</span>"
+        self.lbl_summary.setText(
+            f"Önerilen: <b>{ev.best.route.name}</b> · Birim Maliyet <b>{tl(ev.best.unit_cost)}</b> · "
+            f"Teklif <b>{tl(ev.best.unit_price)}</b><br>Rotalar arası ortalama {tl(ev.average)} "
+            f"(aralık {tl(lo)} – {tl(hi)}) · {self.sp_qty.value()} adet · mod: {mode}{cal}")
+        t = self.tbl_qty
+        t.setRowCount(len(ev.qty_table))
+        for i, (q, c, p) in enumerate(ev.qty_table):
+            for j, val in enumerate([q, tl(c), tl(p)]):
+                t.setItem(i, j, _item(val, True, bold=(q == self.sp_qty.value())))
+        self.btn_report.setEnabled(True)
+        self.show_ops()
+        self.win._update_actions()
+        self.status(f"Hesaplandı · fiyat kaynağı: {self.settings.prices.source}")
+
+    def fill_breakdown(self):
+        """Seçili rotanın maliyet kırılımı."""
+        ev = self.evaluation
+        if not ev:
+            return
+        b = self.current_result() or ev.best
+        rows = [(f"Hammadde ({num(b.material_kg, 3)} kg ham, %{num(self.settings.prices.scrap * 100, 0)} fire)",
+                 b.material_cost)]
+        for m in b.machines:
+            rows.append((f"{m.name}: {num(m.run_min)} dk × {tl(m.rate)}/saat", m.run_cost))
+        for m in b.machines:
+            rows.append((f"{m.name} Hazırlık: {num(m.setup_min, 0)} dk ÷ {b.qty} adet", m.setup_cost / b.qty))
+        rows += list(b.extras)
+        rows.append(("Birim Maliyet", b.unit_cost))
+        rows.append((f"Kâr (%{num(self.settings.prices.profit * 100, 0)})", b.unit_price - b.unit_cost))
+        rows.append(("Teklif Birim Fiyatı", b.unit_price))
+        t = self.tbl_break
+        t.setRowCount(len(rows))
+        for i, (k, val) in enumerate(rows):
+            bold = k in ("Birim Maliyet", "Teklif Birim Fiyatı")
+            t.setItem(i, 0, _item(k, bold=bold))
+            t.setItem(i, 1, _item(tl(val), True, bold))
+
+    def show_ops(self):
+        if not self.evaluation:
+            return
+        rows = {i.row() for i in self.tbl_routes.selectedIndexes()}
+        r = self.evaluation.results[min(rows) if rows else 0]
+        if rows:
+            self.route_name = r.route.name if min(rows) > 0 else None
+        ops = r.route.ops
+        t = self.tbl_ops
+        t.setRowCount(len(ops) + len(r.machines))
+        i = 0
+        for o in ops:
+            for j, val in enumerate([MACHINE_NAMES.get(o.machine, o.machine), o.setup_no, o.name, o.tool,
+                                     o.detail, num(o.minutes, 2)]):
+                t.setItem(i, j, _item(val, j in (1, 5)))
+            i += 1
+        run = r.route.run_minutes()
+        for m in r.machines:
+            ops_min = sum(o.minutes for o in ops if o.machine == m.machine)
+            other = run.get(m.machine, 0) - ops_min
+            for j, val in enumerate([m.name, r.route.setups.get(m.machine, 1), "Takım Değişimi + Bağlama", "",
+                                     f"{r.route.tool_changes.get(m.machine, 0)} takım değişimi, "
+                                     f"{r.route.setups.get(m.machine, 1)} bağlama, katsayı ×{num(m.factor, 2)}",
+                                     num(m.run_min - ops_min, 2)]):
+                t.setItem(i, j, _item(val, j in (1, 5)))
+            i += 1
+        notes = "  ·  ".join(r.route.notes)
+        self.lbl_ops.setText(f"Rota: <b>{r.route.name}</b>" + (f"  ·  {notes}" if notes else "")
+                             + "<br>Kullanılan Takımlar: " + ", ".join(r.route.tool_list()))
+        self.lbl_ops_total.setText(f"Toplam {num(r.total_minutes)} dk/parça, Hazırlık "
+                                   f"{num(sum(m.setup_min for m in r.machines), 0)} dk/iş")
+        self.fill_breakdown()
+        self.rebuild_tree()
+
+    def fill_corners(self):
+        if not self.part:
+            return
+        t = self.tbl_corners
+        t.blockSignals(True)
+        cs = self.part.rec.corners
+        t.setRowCount(len(cs))
+        for i, c in enumerate(cs):
+            chk = QTableWidgetItem("")
+            chk.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+            chk.setCheckState(Qt.Checked if c.keep_sharp else Qt.Unchecked)
+            t.setItem(i, 0, chk)
+            t.setItem(i, 1, _item(f"Köşe {c.id}"))
+            t.setItem(i, 2, _item(num(c.length), True))
+            x, y, z = c.mid
+            t.setItem(i, 3, _item(f"{num(x)}, {num(y)}, {num(z)}"))
+        t.blockSignals(False)
+        n = self.part.sharp_count()
+        r = self.settings.params.min_corner_radius
+        self.lbl_corners.setText(f"{len(cs)} keskin iç köşe bulundu. {len(cs) - n} köşe R{num(r)} mm ile işlenmiş "
+                                 f"kabul ediliyor (ek maliyet yok); {n} köşe keskin kalacak (ek gider).")
+
+    def on_corner_item_changed(self, item):
+        if item.column() != 0 or not self.part:
+            return
+        c = self.part.rec.corners[item.row()]
+        c.keep_sharp = item.checkState() == Qt.Checked
+        self.viewer.update_corner(c)
+        self.fill_corners()
+        self.recalc()
+
+    def on_corner_selected(self):
+        rows = {i.row() for i in self.tbl_corners.selectedIndexes()}
+        if self.part and rows:
+            self.viewer.highlight_corner(self.part.rec.corners[min(rows)])
+
+    def on_corner_clicked(self, cid: int):
+        if not self.part:
+            return
+        for i, c in enumerate(self.part.rec.corners):
+            if c.id == cid:
+                c.keep_sharp = not c.keep_sharp
+                self.viewer.update_corner(c)
+                self.fill_corners()
+                self.tbl_corners.selectRow(i)
+                self.recalc()
+                self.status(
+                    f"Köşe {cid}: {'keskin kalacak' if c.keep_sharp else 'radyuslu kabul'}", 4000)
+                break
+
+    def report_context(self, with_image: bool = True):
+        from .. import report
+        return report.ReportContext(self.part, self.evaluation, self.settings, self.cmb_mat.currentData(),
+                                    self.sp_qty.value(), image=self.viewer_image() if with_image else None,
+                                    result=self.current_result())
+
+    def export_report(self, kind: str | None = None):
+        if not (self.part and self.evaluation):
+            return
+        from .. import report
+        kind = kind or self.settings.report_format
+        ext = "pdf" if kind == "pdf" else "xlsx"
+        p, _ = QFileDialog.getSaveFileName(self, "Raporu Kaydet", f"{self.part.name}_teklif.{ext}",
+                                           f"{ext.upper()} (*.{ext})")
+        if not p:
+            return
+        try:
+            ctx = self.report_context()
+            if kind == "pdf":
+                report.write_pdf(ctx, p)
+            else:
+                report.write_xlsx(ctx, p)
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.critical(self, "Rapor Yazılamadı", f"{exc}\n\n{traceback.format_exc()[-800:]}")
+            return
+        self.status(f"Rapor kaydedildi: {p}", 8000)
+
+    # ------------------------------------------------------------ analiz dosyası
+    def state(self) -> dict:
+        """Kaydet: STEP yolu ve kullanıcı seçimleri (geometri STEP'ten yeniden okunur)."""
+        pa = self.part
+        return {"version": 1, "step": pa.path if pa else None, "body": pa.body_index if pa else None,
+                "material": self.cmb_mat.currentData(), "qty": self.sp_qty.value(),
+                "extras": [k for k, c in self.extra_checks.items() if c.isChecked()],
+                "route": self.route_name,
+                "holes": [{"face": h.faces[0], "thread": h.thread, "pitch": h.pitch, "len": h.thread_len,
+                           "edited": h.user_edited} for h in pa.rec.holes] if pa else [],
+                "sharp": [c.id for c in pa.rec.corners if c.keep_sharp] if pa else []}
+
+    def save_project(self, path: str):
+        Path(path).write_text(json.dumps(self.state(), ensure_ascii=False, indent=1), encoding="utf-8")
+        self.project_path = path
+
+    def open_project(self, path: str):
+        from ..recognition import hole_from_face
+        d = json.loads(Path(path).read_text(encoding="utf-8"))
+        step = d.get("step")
+        if not step or not Path(step).exists():
+            raise FileNotFoundError(f"Analizin STEP dosyası bulunamadı: {step}")
+        self.load(step, d.get("body"))
+        pa = self.part
+        if pa is None:
+            return
+        by_face = {h.faces[0]: h for h in pa.rec.holes}
+        for hd in d.get("holes", []):
+            h = by_face.get(hd["face"])
+            if h is None:
+                h = hole_from_face(pa.geom, pa.rec, hd["face"])
+                if h is None:
+                    continue
+                pa.rec.holes.append(h)
+            h.set_thread(hd.get("thread"), hd.get("pitch"), hd.get("len"))
+            h.user_edited = bool(hd.get("edited"))
+        sharp = set(d.get("sharp", []))
+        for c in pa.rec.corners:
+            c.keep_sharp = c.id in sharp
+            self.viewer.update_corner(c)
+        for k, c in self.extra_checks.items():
+            c.blockSignals(True)
+            c.setChecked(k in d.get("extras", []))
+            c.blockSignals(False)
+        self.sp_qty.blockSignals(True)
+        self.sp_qty.setValue(int(d.get("qty", 10)))
+        self.sp_qty.blockSignals(False)
+        i = self.cmb_mat.findData(d.get("material"))
+        self.cmb_mat.blockSignals(True)
+        self.cmb_mat.setCurrentIndex(max(i, 0))
+        self.cmb_mat.blockSignals(False)
+        self.route_name = d.get("route")
+        pa.routes.clear()
+        self.viewer.refresh_holes()
+        self.fill_holes()
+        self.fill_corners()
+        self.fill_part_info()
+        self.recalc()
+        self.project_path = path
+
+    def viewer_image(self) -> str | None:
+        import tempfile
+        path = str(Path(tempfile.gettempdir()) / "stepmaliyet_view.png")
+        return path if self.viewer.dump(path) else None
+

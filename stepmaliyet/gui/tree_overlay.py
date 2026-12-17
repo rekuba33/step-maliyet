@@ -22,7 +22,8 @@ EDGE = QColor(150, 160, 175)
 
 
 def tl(x: float) -> str:
-    return f"{x:,.0f}".replace(",", ".") + " TL"
+    from .. import money
+    return f"{money.convert(x):,.0f}".replace(",", ".") + " " + money.symbol()
 
 
 def num(x: float, d: int = 1) -> str:
@@ -186,10 +187,10 @@ class TreeOverlay(QWidget):
         p.fillPath(hp, QColor(40, 48, 62))
         p.setPen(QColor(255, 255, 255))
         p.setFont(bold)
-        p.drawText(self._header.adjusted(10, 0, -10, 0), Qt.AlignVCenter | Qt.AlignLeft, "İşlem ağacı")
+        p.drawText(self._header.adjusted(10, 0, -10, 0), Qt.AlignVCenter | Qt.AlignLeft, "İşlem Ağacı")
         p.setFont(f)
         p.drawText(self._header.adjusted(10, 0, -10, 0), Qt.AlignVCenter | Qt.AlignRight,
-                   "▸ aç" if self.collapsed else "▾ gizle")
+                   "▸ Aç" if self.collapsed else "▾ Gizle")
         if self.collapsed:
             return
         p.setClipRect(QRect(0, self._header.bottom() + 4, self.width(), self.height()))
@@ -230,12 +231,12 @@ class TreeOverlay(QWidget):
                 p.setFont(f)
                 p.setPen(QUIET)
                 p.drawText(QRect(inner.left(), y + 17, inner.width(), 16), Qt.AlignLeft,
-                           f"{num(st.minutes)} dk/parça · {st.setups} bağlama")
+                           f"{num(st.minutes)} dk/Parça · {st.setups} Bağlama")
                 p.drawText(QRect(inner.left(), y + 33, inner.width(), 16), Qt.AlignLeft,
-                           f"hazırlık {num(st.setup_min, 0)} dk/iş")
+                           f"Hazırlık {num(st.setup_min, 0)} dk/İş")
                 p.setPen(INK)
                 p.setFont(bold)
-                p.drawText(QRect(inner.left(), y + 49, inner.width(), 16), Qt.AlignLeft, f"{tl(st.cost)} / parça")
+                p.drawText(QRect(inner.left(), y + 49, inner.width(), 16), Qt.AlignLeft, f"{tl(st.cost)} / Parça")
                 n_alt = len(st.alternatives) - 1
                 if n_alt > 0:
                     p.setFont(f)

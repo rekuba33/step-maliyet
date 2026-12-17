@@ -69,7 +69,7 @@ class SampleDialog(QDialog):
 
     def __init__(self, materials: dict, last_material: str = "", parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Maliyet girdisi yap – bilinen parça")
+        self.setWindowTitle("Maliyet Girdisi Yap – Bilinen Parça")
         self.setMinimumWidth(480)
         form = QFormLayout(self)
         info = QLabel("Gerçek maliyetini bildiğin bir parçanın STEP dosyasını ve birim maliyetini gir. "
@@ -85,9 +85,9 @@ class SampleDialog(QDialog):
         b.clicked.connect(self._pick)
         h.addWidget(self.path)
         h.addWidget(b)
-        form.addRow("STEP dosyası", row)
+        form.addRow("STEP Dosyası", row)
         self.name = QLineEdit()
-        form.addRow("Parça adı", self.name)
+        form.addRow("Parça Adı", self.name)
         self.material = QComboBox()
         for code, m in materials.items():
             self.material.addItem(f"{m.name} ({code})", code)
@@ -97,9 +97,9 @@ class SampleDialog(QDialog):
         self.qty = QSpinBox()
         self.qty.setRange(1, 10 ** 6)
         self.qty.setValue(10)
-        form.addRow("Sipariş adedi", self.qty)
+        form.addRow("Sipariş Adedi", self.qty)
         self.cost = _dspin(0, 0, 1e9, 2, " TL")
-        form.addRow("Gerçek birim maliyet", self.cost)
+        form.addRow("Gerçek Birim Maliyet (TL)", self.cost)
         self.with_profit = QCheckBox("Bu rakam kâr dahil satış fiyatı (kâr oranı düşülsün)")
         form.addRow(self.with_profit)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
@@ -119,7 +119,7 @@ class SampleDialog(QDialog):
 
     def _ok(self):
         if not self.path.text() or self.cost.value() <= 0:
-            self.setWindowTitle("STEP dosyası ve maliyet gerekli")
+            self.setWindowTitle("STEP Dosyası ve Maliyet Gerekli")
             return
         self.accept()
 
@@ -131,7 +131,7 @@ class ThreadDialog(QDialog):
         from .. import threads as thr
         super().__init__(parent)
         self.hole = hole
-        self.setWindowTitle(f"Delik {hole.id} – diş özellikleri")
+        self.setWindowTitle(f"Delik {hole.id} – Diş Özellikleri")
         self.setMinimumWidth(400)
         form = QFormLayout(self)
         tip = "boydan" if hole.through else "kör"
@@ -139,7 +139,7 @@ class ThreadDialog(QDialog):
         info.setWordWrap(True)
         form.addRow(info)
         self.name = QComboBox()
-        self.name.addItem("Dişsiz (düz delik)", None)
+        self.name.addItem("Dişsiz (Düz Delik)", None)
         seen = []
         for n, _, _ in thr.COARSE:
             if n not in seen:
@@ -148,8 +148,8 @@ class ThreadDialog(QDialog):
         self.pitch = QComboBox()
         self.length = _dspin(0.1, 0.1, 1000, 1, " mm")
         form.addRow("Diş", self.name)
-        form.addRow("Hatve (diş adımı)", self.pitch)
-        form.addRow("Diş boyu", self.length)
+        form.addRow("Hatve (Diş Adımı)", self.pitch)
+        form.addRow("Diş Boyu", self.length)
         self.warn = QLabel("")
         self.warn.setWordWrap(True)
         self.warn.setStyleSheet("color:#a05a00")
@@ -192,7 +192,7 @@ class ThreadDialog(QDialog):
             for n, _, p in self._thr.ALL:
                 if n == name and self.pitch.findData(p) < 0:
                     coarse = self._thr.coarse_pitch(n) == p
-                    self.pitch.addItem(f"{p:g}" + (" (kaba)" if coarse else " (ince)"), p)
+                    self.pitch.addItem(f"{p:g}" + (" (Kaba)" if coarse else " (İnce)"), p)
         self.pitch.blockSignals(False)
         self.pitch.setEnabled(bool(name))
         self.length.setEnabled(bool(name))

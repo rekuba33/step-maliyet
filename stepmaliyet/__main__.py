@@ -42,7 +42,7 @@ def main():
     from PySide6.QtWidgets import QApplication
     from .gui.main_window import MainWindow
     app = QApplication(sys.argv)
-    app.setApplicationName("STEP Maliyet")
+    app.setApplicationName("RS KMM")
     app.setStyle("Fusion")
     w = MainWindow()
     w.show()

@@ -151,7 +151,7 @@ def build_stages(pa, result, evaluation) -> list[Stage]:
     if "ham" not in cache:
         cache["ham"] = stock_shape(R)
     kg = f"{result.material_kg:.2f}".replace(".", ",")
-    stages = [Stage("ham", "Ham parça", cache["ham"],
+    stages = [Stage("ham", "Ham Parça", cache["ham"],
                     note=f"{R.stock.label().replace(' mm', '')} · {kg} kg")]
     alts = [(r.route.name, r.unit_cost, r.route.name == route.name) for r in evaluation.results]
     lines = {m.machine: m for m in result.machines}
@@ -162,8 +162,8 @@ def build_stages(pa, result, evaluation) -> list[Stage]:
                             setups=route.setups.get(m, 1), alternatives=alts))
         last = i == len(route.machines) - 1
         if last:
-            stages.append(Stage("son", "Bitmiş parça", G.shape,
-                                note=f"{len(R.holes)} delik · {sum(1 for h in R.holes if h.thread)} dişli"))
+            stages.append(Stage("son", "Bitmiş Parça", G.shape,
+                                note=f"{len(R.holes)} Delik · {sum(1 for h in R.holes if h.thread)} Dişli"))
         else:
             key = f"after:{m}"
             if key not in cache:
@@ -176,6 +176,6 @@ def build_stages(pa, result, evaluation) -> list[Stage]:
                         cache[key] = None
                 except Exception:  # noqa: BLE001
                     cache[key] = None
-            stages.append(Stage("ara", f"{MACHINE_NAMES.get(m, m)} sonrası", cache[key] or G.shape,
-                                note="ara ürün (temsili)"))
+            stages.append(Stage("ara", f"{MACHINE_NAMES.get(m, m)} Sonrası", cache[key] or G.shape,
+                                note="Ara Ürün (Temsili)"))
     return stages

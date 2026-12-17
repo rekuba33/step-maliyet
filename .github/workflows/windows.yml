@@ -36,25 +36,25 @@ jobs:
       - name: Paket testi (exe içinden örnek parçalar)
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath "dist\StepMaliyet\StepMaliyet.exe" -ArgumentList "--selftest","$PWD\selftest.txt" -Wait -PassThru
+          $p = Start-Process -FilePath "dist\RS-KMM\RS-KMM.exe" -ArgumentList "--selftest","$PWD\selftest.txt" -Wait -PassThru
           Get-Content selftest.txt
           if ($p.ExitCode -ne 0) { throw "selftest başarısız: $($p.ExitCode)" }
 
       - name: Zip
         shell: pwsh
         run: |
-          Copy-Item stepmaliyet\data\fiyatlar_ornek.txt dist\StepMaliyet\
-          Copy-Item KULLANIM.md dist\StepMaliyet\
-          Compress-Archive -Path dist\StepMaliyet -DestinationPath StepMaliyet-windows.zip
+          Copy-Item stepmaliyet\data\fiyatlar_ornek.txt dist\RS-KMM\
+          Copy-Item KULLANIM.md dist\RS-KMM\
+          Compress-Archive -Path dist\RS-KMM -DestinationPath RS-KMM-windows.zip
 
       - uses: actions/upload-artifact@v4
         with:
-          name: StepMaliyet-windows
-          path: StepMaliyet-windows.zip
+          name: RS-KMM-windows
+          path: RS-KMM-windows.zip
           retention-days: 30
 
       - name: Sürüm yayınla
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: StepMaliyet-windows.zip
+          files: RS-KMM-windows.zip
