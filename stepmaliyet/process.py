@@ -1,0 +1,263 @@
+"""İşlem planı ve süre tahmini.
+
+Tüm temel değerler işlenebilirlik 1,0 (otomat çeliği) içindir ve malzemenin
+işlenebilirlik katsayısıyla ölçeklenir. G-kod üretilmez; süreler talaş hacmi,
+işlenen alan ve delik ölçülerinden hesaplanır.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from .geometry import Geometry
+from .recognition import Recognition, parallel
+
+# Tezgah tipi başına kesme kabiliyeti (işlenebilirlik = 1,0)
+#  rough_q  : kaba talaş kaldırma (cm3/dk)
+#  finish_a : ince işleme yüzey hızı (cm2/dk)
+#  face_a   : alın frezeleme / alın tornalama (cm2/dk)
+#  free_a   : 3B serbest yüzey bitirme (cm2/dk)
+#  drill_vc : matkap kesme hızı (m/dk), max_rpm, tool_s: takım değişimi (sn)
+CAPS = {
+    "TORNA":    dict(turn_q=110, turn_a=140, face_a=200, drill_vc=60, max_rpm=4000, tool_s=4),
+    "CYTORNA":  dict(turn_q=110, turn_a=140, face_a=200, drill_vc=60, max_rpm=4000, tool_s=4,
+                     rough_q=22, finish_a=30, live_vc=45, live_rpm=4000),
+    "DIK":      dict(rough_q=65, finish_a=55, face_a=260, free_a=12, drill_vc=75, max_rpm=10000, tool_s=6),
+    "FREZE":    dict(rough_q=28, finish_a=28, face_a=120, free_a=6, drill_vc=35, max_rpm=3000, tool_s=60),
+    "BESEKSEN": dict(rough_q=75, finish_a=65, face_a=280, free_a=26, drill_vc=80, max_rpm=12000, tool_s=6),
+}
+MACHINE_NAMES = {"TORNA": "CNC Torna", "CYTORNA": "C-Y Eksen Torna", "DIK": "Dik İşleme Merkezi",
+                 "FREZE": "Freze", "BESEKSEN": "5 Eksen İşleme Merkezi"}
+
+
+@dataclass
+class Operation:
+    machine: str
+    setup_no: int
+    name: str
+    detail: str
+    minutes: float           # kesme süresi (dk/parça), boşta hareket dahil
+
+
+@dataclass
+class Route:
+    name: str
+    machines: list[str]
+    setups: dict[str, int]                 # tezgah -> bağlama sayısı
+    ops: list[Operation] = field(default_factory=list)
+    tool_changes: dict[str, int] = field(default_factory=dict)
+    notes: list[str] = field(default_factory=list)
+    special_clamps: int = 0               # açılı özellik için özel bağlama
+
+    def run_minutes(self) -> dict[str, float]:
+        """Tezgah başına kesme + takım değişimi süresi (dk/parça), bağlama hariç."""
+        out = {m: 0.0 for m in self.machines}
+        for op in self.ops:
+            out[op.machine] = out.get(op.machine, 0.0) + op.minutes
+        for m, n in self.tool_changes.items():
+            out[m] = out.get(m, 0.0) + n * CAPS[m]["tool_s"] / 60.0
+        return out
+
+
+# ---------------------------------------------------------------------------
+def _drill_minutes(d: float, depth: float, vc: float, max_rpm: float, mach: float) -> float:
+    n = min(max_rpm, 1000 * vc * mach / (math.pi * max(d, 0.5)))
+    f = 0.015 * d + 0.03                      # mm/dev
+    L = depth + 0.3 * d + 2.0
+    t = L / (f * n)
+    if depth / max(d, 0.1) > 5:
+        t *= 1.6                              # derin delik: gagalama
+    return t + 0.15                           # punta + pah
+
+
+def _tap_minutes(d_nom: float, pitch: float, depth: float, mach: float) -> float:
+    n = min(1200, 1000 * 12 * math.sqrt(mach) / (math.pi * d_nom))
+    L = min(depth, 2.0 * d_nom) + 2 * pitch
+    return 2 * L / (pitch * n) + 0.1
+
+
+def _nominal(thread: str) -> float:
+    return float(thread[1:])
+
+
+def _hole_ops(holes, machine: str, setup_no: int, mach: float, rapid: float) -> tuple[list[Operation], set]:
+    caps = CAPS[machine]
+    vc = caps.get("live_vc", caps["drill_vc"])
+    rpm = caps.get("live_rpm", caps["max_rpm"])
+    ops, tools = [], set()
+    # aynı çaplı delikleri tek satırda topla
+    groups: dict[tuple, list] = {}
+    for h in holes:
+        groups.setdefault((round(h.diameter, 2), h.thread), []).append(h)
+    for (d, thread), hs in sorted(groups.items()):
+        t = 0.0
+        for h in hs:
+            if d > 25:
+                # büyük delik: Ø20 matkap + helisel frezeleme
+                t += _drill_minutes(20, h.depth, vc, rpm, mach)
+                ring = math.pi * ((d / 2) ** 2 - 10 ** 2) * h.depth / 1000
+                t += ring / max(caps.get("rough_q", 30) * mach, 1)
+                tools |= {("matkap", 20), ("parmak", 0)}
+            else:
+                t += _drill_minutes(d, h.depth, vc, rpm, mach)
+                tools.add(("matkap", d))
+            if thread:
+                t += _tap_minutes(_nominal(thread), hs[0].pitch, h.depth, mach)
+                tools.add(("kılavuz", thread))
+        t *= 1 + rapid
+        name = f"{thread} diş delme + kılavuz" if thread else ("Delik (frezeyle büyütme)" if d > 25 else "Delme")
+        ops.append(Operation(machine, setup_no, name, f"{len(hs)} × {hs[0].label()}", t))
+        tools.add(("punta", 0))
+    return ops, tools
+
+
+# ---------------------------------------------------------------------------
+def plan_routes(G: Geometry, R: Recognition, material_mach: float, params) -> list[Route]:
+    if R.part_class == "donel":
+        return _routes_rotational(G, R, material_mach, params)
+    return _routes_prismatic(G, R, material_mach, params)
+
+
+def _routes_rotational(G, R, m, params) -> list[Route]:
+    rapid = params.rapid_ratio
+    stock = R.stock
+    dia, length = stock.dims
+    coax = [h for h in R.holes if h.coaxial]
+    offaxis = [h for h in R.holes if not h.coaxial]
+    v_holes_ax = sum(h.volume for h in coax)
+    v_holes_off = sum(h.volume for h in offaxis)
+    v_turn = max(0.0, stock.volume - R.envelope_volume
+                 - math.pi * (dia / 2) ** 2 * (params.chuck_allowance + params.saw_allowance))
+    v_mill = max(0.0, R.envelope_volume - G.volume - v_holes_ax - v_holes_off)
+    if v_mill < 0.005 * G.volume:
+        v_mill = 0.0
+    needs_mill = bool(offaxis) or v_mill > 0 or R.offaxis_area > 0.02 * G.area
+
+    def turning_ops(machine: str) -> tuple[list[Operation], int]:
+        c = CAPS[machine]
+        ops = []
+        face_area = 2 * math.pi * (dia / 2) ** 2 / 100
+        ops.append(Operation(machine, 1, "Alın tornalama", "her iki uç",
+                             face_area / (c["face_a"] * math.sqrt(m)) * (1 + rapid) + 0.2))
+        ops.append(Operation(machine, 1, "Kaba tornalama", f"{v_turn / 1000:.1f} cm³ talaş",
+                             v_turn / 1000 / (c["turn_q"] * m) * (1 + rapid)))
+        ops.append(Operation(machine, 2, "İnce tornalama", f"{R.turn_area / 100:.1f} cm² yüzey",
+                             R.turn_area / 100 / (c["turn_a"] * math.sqrt(m)) * (1 + rapid)))
+        hops, tools = _hole_ops(coax, machine, 1, m, rapid)
+        ops += [Operation(o.machine, o.setup_no, "Eksenel " + o.name.lower(), o.detail, o.minutes) for o in hops]
+        ops.append(Operation(machine, 2, "Kesme / ayırma", f"Ø{dia:.0f}", (dia / 2) / (0.08 * min(
+            c["max_rpm"], 1000 * 120 * m / (math.pi * dia))) * 1.3))
+        n_tools = 4 + len(tools)
+        return ops, n_tools
+
+    routes = []
+    if not needs_mill:
+        ops, nt = turning_ops("TORNA")
+        routes.append(Route("CNC torna", ["TORNA"], {"TORNA": 2}, ops, {"TORNA": nt}))
+        ops, nt = turning_ops("CYTORNA")
+        routes.append(Route("C-Y torna (tek tezgah)", ["CYTORNA"], {"CYTORNA": 2}, ops, {"CYTORNA": nt}))
+        return routes
+
+    # 1) C-Y torna tek tezgahta
+    ops, nt = turning_ops("CYTORNA")
+    c = CAPS["CYTORNA"]
+    hops, tools = _hole_ops(offaxis, "CYTORNA", 2, m, rapid)
+    ops += [Operation(o.machine, o.setup_no, "Canlı takım: " + o.name.lower(), o.detail, o.minutes) for o in hops]
+    if v_mill > 0:
+        ops.append(Operation("CYTORNA", 2, "Canlı takım frezeleme", f"{v_mill / 1000:.1f} cm³ (düz yüzey/kanal)",
+                             v_mill / 1000 / (c["rough_q"] * m) * (1 + rapid)))
+    if R.offaxis_area > 0:
+        ops.append(Operation("CYTORNA", 2, "Canlı takım ince frezeleme", f"{R.offaxis_area / 100:.1f} cm²",
+                             R.offaxis_area / 100 / (c["finish_a"] * math.sqrt(m)) * (1 + rapid)))
+    cy = Route("C-Y torna (tek tezgah)", ["CYTORNA"], {"CYTORNA": 2}, ops,
+               {"CYTORNA": nt + len(tools) + (2 if v_mill > 0 else 0)})
+    if R.angled_dirs:
+        cy.notes.append("Açılı özellik var: C-Y tornada B ekseni veya aparat gerekebilir")
+    routes.append(cy)
+
+    # 2) Torna + dik işleme
+    ops, nt = turning_ops("TORNA")
+    d = CAPS["DIK"]
+    mill_setups = 1 + len(R.angled_dirs)
+    hops, tools = _hole_ops(offaxis, "DIK", 1, m, rapid)
+    ops += hops
+    if v_mill > 0:
+        ops.append(Operation("DIK", 1, "Frezeleme (düz yüzey/kanal)", f"{v_mill / 1000:.1f} cm³",
+                             v_mill / 1000 / (d["rough_q"] * m) * (1 + rapid)))
+    if R.offaxis_area > 0:
+        ops.append(Operation("DIK", 1, "İnce frezeleme", f"{R.offaxis_area / 100:.1f} cm²",
+                             R.offaxis_area / 100 / (d["finish_a"] * math.sqrt(m)) * (1 + rapid)))
+    tm = Route("CNC torna + dik işleme", ["TORNA", "DIK"], {"TORNA": 2, "DIK": mill_setups}, ops,
+               {"TORNA": nt, "DIK": len(tools) + (2 if v_mill > 0 else 0)})
+    tm.special_clamps = len(R.angled_dirs)
+    routes.append(tm)
+    return routes
+
+
+def _routes_prismatic(G, R, m, params) -> list[Route]:
+    rapid = params.rapid_ratio
+    sx, sy, sz = R.stock.dims
+    drilled = [h for h in R.holes if h.diameter <= 25]
+    v_rough = max(0.0, R.stock.volume - G.volume - sum(h.volume for h in drilled))
+    hole_area = sum(math.pi * h.diameter * h.depth for h in R.holes)
+    face_area = 2 * sx * sy                     # üst + alt alın
+    Z = R.frame[2]
+    flat_extreme = 0.0
+    for f in G.faces:
+        if f.stype == "plane" and f.normal is not None and parallel(f.normal, Z):
+            flat_extreme += f.area
+    finish_area = max(0.0, G.area - hole_area - R.freeform_area - flat_extreme)
+    n_angled = len(R.angled_dirs)
+    n_side = len(R.side_dirs)
+
+    # delikleri erişim yönüne göre bağlamalara dağıt (1: üst, 2: alt, 3+: yan)
+    def holes_by_setup(dirs_for_setup):
+        out = {}
+        for h in R.holes:
+            best = None
+            for k, d in dirs_for_setup:
+                if any(np.dot(a, d) > 0.999 for a in h.access):
+                    best = k
+                    break
+            out.setdefault(best if best is not None else 1, []).append(h)
+        return out
+
+    def build(machine: str, five_axis: bool) -> Route:
+        c = CAPS[machine]
+        setups = 2 if five_axis else 2 + n_side + n_angled
+        dirs = [(1, Z), (2, -Z)]
+        if not five_axis:
+            k = 3
+            for d in list(R.side_dirs) + list(R.angled_dirs):
+                dirs.append((k, d))
+                k += 1
+        ops = [
+            Operation(machine, 1, "Alın frezeleme", "üst + alt yüz",
+                      face_area / 100 / (c["face_a"] * math.sqrt(m)) * (1 + rapid)),
+            Operation(machine, 1, "Kaba boşaltma", f"{v_rough / 1000:.1f} cm³ talaş",
+                      v_rough / 1000 / (c["rough_q"] * m) * (1 + rapid)),
+            Operation(machine, 1, "İnce kontur / yüzey", f"{finish_area / 100:.1f} cm²",
+                      finish_area / 100 / (c["finish_a"] * math.sqrt(m)) * (1 + rapid)),
+        ]
+        if R.freeform_area > 0:
+            ops.append(Operation(machine, 1, "3B yüzey bitirme", f"{R.freeform_area / 100:.1f} cm² serbest form",
+                                 R.freeform_area / 100 / (c["free_a"] * math.sqrt(m)) * (1 + rapid)))
+        tools = set()
+        for k, hs in sorted(holes_by_setup(dirs).items()):
+            hops, t = _hole_ops(hs, machine, k, m, rapid)
+            ops += hops
+            tools |= t
+        r = Route(MACHINE_NAMES[machine], [machine], {machine: setups}, ops,
+                  {machine: 4 + len(tools) + (1 if R.freeform_area > 0 else 0)})
+        if not five_axis and n_angled:
+            r.special_clamps = n_angled
+            r.notes.append(f"{n_angled} açılı yön için özel bağlama/aparat")
+        return r
+
+    routes = [build("DIK", False), build("BESEKSEN", True)]
+    simple = R.freeform_area < 0.02 * G.area and n_angled == 0 and len(R.holes) <= 12
+    if simple:
+        routes.append(build("FREZE", False))
+    return routes
