@@ -29,16 +29,26 @@ def num(x: float, d: int = 1) -> str:
     return f"{x:,.{d}f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
-_ICONS: dict[str, QSvgRenderer] = {}
+ICON = 96          # proses görseli (px)
+_ICONS: dict[str, object] = {}
 
 
-def icon(machine: str) -> QSvgRenderer | None:
+def icon(machine: str):
+    """Proses görseli: önce PNG (temsili çizim), yoksa SVG."""
     if machine not in _ICONS:
+        _ICONS[machine] = None
+        files = resources.files("stepmaliyet.data.icons")
         try:
-            data = resources.files("stepmaliyet.data.icons").joinpath(f"{machine}.svg").read_bytes()
-            _ICONS[machine] = QSvgRenderer(data)
+            pm = QPixmap()
+            if pm.loadFromData(files.joinpath(f"{machine}.png").read_bytes()):
+                _ICONS[machine] = pm
         except Exception:  # noqa: BLE001
-            _ICONS[machine] = None
+            pass
+        if _ICONS[machine] is None:
+            try:
+                _ICONS[machine] = QSvgRenderer(files.joinpath(f"{machine}.svg").read_bytes())
+            except Exception:  # noqa: BLE001
+                pass
     return _ICONS[machine]
 
 
@@ -78,7 +88,7 @@ class TreeOverlay(QWidget):
     # ---------------------------------------------------------------- yerleşim
     def _box_h(self, st) -> int:
         if st.kind == "proses":
-            return 150
+            return 150 + ICON - 72
         return 140
 
     def _layout(self):
@@ -207,10 +217,13 @@ class TreeOverlay(QWidget):
             inner = rc.adjusted(8, 6, -8, -6)
             if st.kind == "proses":
                 r = icon(st.machine)
-                ir = QRectF(inner.left() + (inner.width() - 108) / 2, inner.top(), 108, 72)
-                if r:
-                    r.render(p, ir)
-                y = inner.top() + 76
+                if isinstance(r, QPixmap):
+                    ir = QRectF(inner.left() + (inner.width() - ICON) / 2, inner.top(), ICON, ICON)
+                    p.setRenderHint(QPainter.SmoothPixmapTransform)
+                    p.drawPixmap(ir, r, QRectF(r.rect()))
+                elif r:
+                    r.render(p, QRectF(inner.left() + (inner.width() - 138) / 2, inner.top() + 2, 138, 92))
+                y = inner.top() + ICON + 4
                 p.setPen(INK)
                 p.setFont(bold)
                 p.drawText(QRect(inner.left(), y, inner.width(), 16), Qt.AlignLeft, st.title)

@@ -1041,6 +1041,21 @@ class MainWindow(QMainWindow):
             f"Önerilen: <b>{ev.best.route.name}</b> · birim maliyet <b>{tl(ev.best.unit_cost)}</b> · "
             f"teklif <b>{tl(ev.best.unit_price)}</b><br>Rotalar arası ortalama {tl(ev.average)} "
             f"(aralık {tl(lo)} – {tl(hi)}) · {self.sp_qty.value()} adet · mod: {mode}{cal}")
+        t = self.tbl_qty
+        t.setRowCount(len(ev.qty_table))
+        for i, (q, c, p) in enumerate(ev.qty_table):
+            for j, val in enumerate([q, tl(c), tl(p)]):
+                t.setItem(i, j, _item(val, True, bold=(q == self.sp_qty.value())))
+        self.a_pdf.setEnabled(True)
+        self.a_xls.setEnabled(True)
+        self.show_ops()
+        self.statusBar().showMessage(f"Hesaplandı · fiyat kaynağı: {self.settings.prices.source}")
+
+    def fill_breakdown(self):
+        """Seçili rotanın maliyet kırılımı."""
+        ev = self.evaluation
+        if not ev:
+            return
         b = self.current_result() or ev.best
         rows = [(f"Hammadde ({num(b.material_kg, 3)} kg ham, %{num(self.settings.prices.scrap * 100, 0)} fire)",
                  b.material_cost)]
@@ -1058,15 +1073,6 @@ class MainWindow(QMainWindow):
             bold = k in ("Birim maliyet", "Teklif birim fiyatı")
             t.setItem(i, 0, _item(k, bold=bold))
             t.setItem(i, 1, _item(tl(val), True, bold))
-        t = self.tbl_qty
-        t.setRowCount(len(ev.qty_table))
-        for i, (q, c, p) in enumerate(ev.qty_table):
-            for j, val in enumerate([q, tl(c), tl(p)]):
-                t.setItem(i, j, _item(val, True, bold=(q == self.sp_qty.value())))
-        self.a_pdf.setEnabled(True)
-        self.a_xls.setEnabled(True)
-        self.show_ops()
-        self.statusBar().showMessage(f"Hesaplandı · fiyat kaynağı: {self.settings.prices.source}")
 
     def show_ops(self):
         if not self.evaluation:
@@ -1098,6 +1104,7 @@ class MainWindow(QMainWindow):
         self.lbl_ops.setText(f"Rota: <b>{r.route.name}</b>" + (f"  ·  {notes}" if notes else ""))
         self.lbl_ops_total.setText(f"Toplam {num(r.total_minutes)} dk/parça, hazırlık "
                                    f"{num(sum(m.setup_min for m in r.machines), 0)} dk/iş")
+        self.fill_breakdown()
         self.rebuild_tree()
 
     # =====================================================================
