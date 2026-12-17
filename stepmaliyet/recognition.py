@@ -8,14 +8,13 @@ import numpy as np
 
 from .geometry import Geometry
 
-# Metrik kılavuz matkap çapları (mm) -> (diş adı, hatve)
-TAP_DRILLS = [
-    (2.5, "M3", 0.5), (3.3, "M4", 0.7), (4.2, "M5", 0.8), (5.0, "M6", 1.0), (6.8, "M8", 1.25),
-    (8.5, "M10", 1.5), (10.2, "M12", 1.75), (12.0, "M14", 2.0), (14.0, "M16", 2.0), (15.5, "M18", 2.5),
-    (17.5, "M20", 2.5), (21.0, "M24", 3.0),
-]
+from . import threads as thr
 PAR_TOL = 1e-3  # paralellik toleransı
 CHAMFER_WIDTH = 5.0  # bu genişlikten dar eğik düzlemler pah sayılır (mm)
+
+
+def fmt(x) -> str:
+    return f"{x:g}".replace(".", ",") if x is not None else "-"
 
 
 def _unit(v):
@@ -44,15 +43,50 @@ class Hole:
     coaxial: bool = False          # dönel parçada ana eksenle eş eksenli mi
     thread: str | None = None      # "M8" gibi
     pitch: float | None = None
+    thread_len: float | None = None  # diş boyu (mm); delik derinliğinden kısa olabilir
+    user_edited: bool = False
+    id: int = 0
 
     @property
     def volume(self) -> float:
         return math.pi * (self.diameter / 2) ** 2 * self.depth
 
+    @property
+    def drill_d(self) -> float:
+        """Delinecek çap: dişliyse kılavuz matkabı (nominal - hatve)."""
+        if self.thread and self.pitch:
+            return min(self.diameter, thr.nominal(self.thread) - self.pitch)
+        return self.diameter
+
+    def set_thread(self, name: str | None, pitch: float | None = None, length: float | None = None):
+        if not name:
+            self.thread = self.pitch = self.thread_len = None
+            return
+        self.thread = name
+        self.pitch = pitch or thr.coarse_pitch(name) or 1.0
+        self.thread_len = length if length else self.default_thread_len()
+
+    def default_thread_len(self) -> float:
+        if self.through:
+            return round(self.depth, 1)
+        # kör delik: kılavuz ucu payı (~3 hatve) bırak, en az derinliğin yarısı
+        return round(max(self.depth - 3 * (self.pitch or 1.0), 0.5 * self.depth), 1)
+
+    def thread_text(self) -> str:
+        if not self.thread:
+            return ""
+        return f"{self.thread} × {fmt(self.pitch)} – {fmt(self.thread_len)}"
+
+    def thread_warning(self) -> str | None:
+        if self.thread and not self.through and self.thread_len + 2 * self.pitch > self.depth + 1e-6:
+            return "diş dibe çok yakın: dip kılavuz veya diş frezesi gerekebilir"
+        return None
+
     def label(self) -> str:
         s = f"Ø{self.diameter:.1f} × {self.depth:.1f}"
         if self.thread:
-            s = f"{self.thread} diş (Ø{self.diameter:.1f} matkap) × {self.depth:.1f}"
+            s = (f"{self.thread}×{fmt(self.pitch)} diş {fmt(self.thread_len)} mm "
+                 f"(Ø{self.drill_d:.1f} matkap × {self.depth:.1f})")
         return s + (" boydan" if self.through else " kör")
 
 
@@ -243,10 +277,9 @@ def recognise(G: Geometry, prices, params) -> Recognition:
                  faces=[f.index for f in hg["faces"]], access=access, through=len(access) == 2)
         if not access:
             warnings.append(f"Ø{h.diameter:.1f} delik için erişim yönü bulunamadı (iç boşluk?)")
-        for dd, name, pitch in TAP_DRILLS:
-            if abs(h.diameter - dd) <= 0.06:
-                h.thread, h.pitch = name, pitch
-                break
+        t = thr.from_hole_diameter(h.diameter)
+        if t:
+            h.set_thread(t[0], t[1])
         if part_class == "donel" and _coaxial_line(ax, o, axis, origin, scale):
             h.coaxial = True
         holes.append(h)
@@ -332,6 +365,8 @@ def recognise(G: Geometry, prices, params) -> Recognition:
             else:
                 add_dir(angled, h.access[0])
 
+    for i, h in enumerate(holes, 1):
+        h.id = i
     corners = find_sharp_corners(G, frame, part_class)
 
     return Recognition(part_class=part_class, axis=axis, axis_origin=origin, rot_share=rot_share,

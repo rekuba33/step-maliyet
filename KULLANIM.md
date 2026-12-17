@@ -20,7 +20,34 @@ STEP dosyasından hammadde, CNC işlem listesi, tezgah süreleri ve birim maliye
 6. **İşlemler** sekmesinde tezgah ve bağlama bazında işlem listesi ve süreler görünür.
 7. **PDF rapor** / **Excel rapor** ile teklifi kaydedin.
 
-3B görüntü: sol tuş döndür, sağ/orta tuş kaydır, tekerlek yakınlaştır. Mavi saydam kutu ham parçadır, sarı yüzeyler delik, kırmızı çizgiler keskin iç köşedir.
+### 3B fare kontrolleri (CATIA düzeni)
+
+| Hareket | Yapılış |
+|---|---|
+| Kaydır (öteleme) | Orta tuş basılı sürükle |
+| Döndür | Orta tuş basılıyken sol (veya sağ) tuşa da bas, ikisi basılı sürükle |
+| Yakınlaştır | Orta tuş basılıyken sol (veya sağ) tuşa bir kez tıkla bırak, orta tuş basılı yukarı sürükle = yakınlaş, aşağı = uzaklaş |
+| Merkeze al | Orta tuşa tıkla (sürüklemeden) |
+| Seçim | Sol tık (deliğe tıklayınca diş penceresi açılır) |
+
+Ek olarak fare tekerleği imlecin olduğu noktaya yakınlaştırır (CATIA'da tekerlek yoktur; istenirse kapatılabilir).
+
+Renkler: mavi saydam kutu ham parça, sarı yüzeyler delik, **mor** yüzeyler dişli delik, kırmızı çizgiler radyuslu kabul edilen köşe, yeşil çizgiler keskin kalacak köşe.
+
+### İşlem ağacı
+
+3B görüntünün solunda, görüntünün üzerinde duran bir işlem ağacı vardır:
+Ham parça → proses → ara ürün → … → Bitmiş parça.
+
+- **Durum kutularına** (ham, ara ürün, bitmiş) tıklayınca o hal 3B'de gösterilir. Ara ürün şekli temsilidir; yalnız tornalama adımlarından sonra hesaplanır.
+- **Proses kutularında** programa ait temsili tezgah görseli, parça başı süre, bağlama sayısı, hazırlık süresi ve parça başı maliyet yazar. Tıklayınca sağdaki İşlemler sekmesinde o tezgahın satırları mavi seçilir ve diğer (optimum olmayan) rotalar listelenir; birini seçerseniz sağ taraf ve ağaç anında güncellenir.
+- İmleç ağacın üzerindeyken tekerlek ağacı aşağı yukarı kaydırır. Başlıktaki *gizle* ağacı kapatır.
+
+## Delikler ve dişler
+
+Kılavuz matkabı çapındaki delikler otomatik olarak dişli kabul edilir (ör. Ø6,8 → M8×1,25). 3B'de her dişli deliğin yanında mor renkle `M8 × 1,25 – 12` (diş, hatve, diş boyu mm) yazar. *Diş etiketleri* kutusu ile gizlenebilir.
+
+Program dişi yanlış okuduysa ya da STEP'te diş tanımlı değilse deliğe 3B'de tıklayın veya **Delikler / dişler** sekmesinde *Değiştir*e basın: standart metrik dişler (M1,6 … M36, kaba ve ince hatve) arasından seçin ya da *Dişsiz* yapın. Diş boyu delik derinliğinden kısa olabilir (ör. 5 mm kör delikte 3 mm diş); matkap süresi delik derinliğiyle, kılavuz süresi diş boyuyla hesaplanır.
 
 ## Keskin iç köşeler
 

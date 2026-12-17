@@ -7,7 +7,8 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QFont, QKeySequence
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
-                               QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QMainWindow, QMessageBox,
+                               QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QMainWindow, QMenu,
+                               QMessageBox,
                                QPushButton, QScrollArea, QSpinBox, QSplitter, QTableWidget, QTableWidgetItem,
                                QTabWidget, QToolBar, QVBoxLayout, QWidget)
 
@@ -16,7 +17,8 @@ from ..analysis import PartAnalysis, analyse_file
 from ..prices import Extra, Machine, Material
 from ..process import MACHINE_NAMES
 from ..settings import MODE_MANUAL, MODE_OPTIMIZED
-from .dialogs import FieldDialog, SampleDialog
+from .. import stages as stagemod
+from .dialogs import FieldDialog, SampleDialog, ThreadDialog
 from .viewer import Viewer
 
 
@@ -87,6 +89,11 @@ class MainWindow(QMainWindow):
         lv.setContentsMargins(0, 0, 0, 0)
         self.viewer = Viewer()
         self.viewer.cornerClicked.connect(self.on_corner_clicked)
+        self.viewer.holeClicked.connect(self.edit_hole)
+        self.viewer.tree.stateClicked.connect(self.on_tree_state)
+        self.viewer.tree.processClicked.connect(self.on_tree_process)
+        self.route_name = None      # kullanıcının seçtiği rota (yoksa en ucuz)
+        self.stages = []
         lv.addWidget(self.viewer, 1)
         vb = QHBoxLayout()
         b_fit = QPushButton("Sığdır")
@@ -98,23 +105,38 @@ class MainWindow(QMainWindow):
         self.cb_pick.toggled.connect(self.viewer.set_pick_mode)
         legend = QLabel("<span style='color:#dc3232'>■</span> radyuslu kabul  "
                         "<span style='color:#14965a'>■</span> keskin kalacak  "
-                        "<span style='color:#e8be5a'>■</span> delik")
-        for w in (b_fit, self.cb_stock, self.cb_pick):
+                        "<span style='color:#e8be5a'>■</span> delik  "
+                        "<span style='color:#cd37a0'>■</span> dişli delik")
+        self.cb_labels = QCheckBox("Diş etiketleri")
+        self.cb_labels.setChecked(True)
+        self.cb_labels.toggled.connect(self.viewer.set_labels)
+        for w in (b_fit, self.cb_stock, self.cb_pick, self.cb_labels):
             vb.addWidget(w)
         vb.addStretch(1)
-        vb.addWidget(legend)
         lv.addLayout(vb)
+        vb2 = QHBoxLayout()
+        vb2.addWidget(legend)
+        vb2.addStretch(1)
+        lv.addLayout(vb2)
+        hint = QLabel("Orta tuş: kaydır · orta + sol/sağ basılı: döndür · orta basılıyken sol/sağ tıkla ve "
+                      "sürükle: yakınlaştır · orta tık: merkeze al · sol tık deliğe: diş düzenle")
+        hint.setStyleSheet("color:#667; font-size:11px")
+        hint.setWordWrap(True)
+        lv.addWidget(hint)
         split.addWidget(left)
 
         self.tabs = QTabWidget()
         self.tabs.addTab(self._build_part_tab(), "Parça ve maliyet")
         self.tabs.addTab(self._build_ops_tab(), "İşlemler")
+        self.tabs.addTab(self._build_holes_tab(), "Delikler / dişler")
         self.tabs.addTab(self._build_corner_tab(), "Keskin köşeler")
         self.tabs.addTab(self._build_prices_tab(), "Maliyetler")
         self.tabs.addTab(self._build_calib_tab(), "Kalibrasyon")
         split.addWidget(self.tabs)
         split.setStretchFactor(0, 3)
         split.setStretchFactor(1, 2)
+        split.setSizes([820, 580])
+        self.tabs.setUsesScrollButtons(True)
         self.setCentralWidget(split)
         self.statusBar().showMessage("STEP dosyası açın (Ctrl+O) veya pencereye sürükleyip bırakın.")
         self.setAcceptDrops(True)
@@ -186,7 +208,7 @@ class MainWindow(QMainWindow):
         v3.addWidget(self.lbl_summary)
         v.addWidget(g3)
 
-        g4 = QGroupBox("Maliyet kırılımı (en ucuz rota) ve adet tablosu")
+        g4 = QGroupBox("Maliyet kırılımı (seçili rota) ve adet tablosu (en ucuz rota)")
         h4 = QHBoxLayout(g4)
         self.tbl_break = _table(["Kalem", "TL/parça"])
         self.tbl_qty = _table(["Adet", "Birim maliyet", "Teklif"], stretch_col=None)
@@ -206,10 +228,165 @@ class MainWindow(QMainWindow):
         self.lbl_ops.setWordWrap(True)
         v.addWidget(self.lbl_ops)
         self.tbl_ops = _table(["Tezgah", "Bağlama", "İşlem", "Ayrıntı", "dk/parça"], stretch_col=3)
+        self.tbl_ops.itemSelectionChanged.connect(self.on_ops_selected)
         v.addWidget(self.tbl_ops, 1)
         self.lbl_ops_total = QLabel("")
         v.addWidget(self.lbl_ops_total)
         return w
+
+    def _build_holes_tab(self):
+        w = QWidget()
+        v = QVBoxLayout(w)
+        t = QLabel("Programın bulduğu delikler. Dişli delikler 3B ekranda <span style='color:#cd37a0'><b>eflatun"
+                   "</b></span> renkte ve yanında diş bilgisiyle (M3 x 0,5 - 4: diş, hatve, diş boyu) görünür. "
+                   "Yanlış okunan veya STEP'te tanımlı olmayan dişi düzeltmek için satırdaki <b>Değiştir</b>'e "
+                   "ya da 3B ekranda deliğe tıklayın. Diş boyu delik derinliğinden kısa olabilir.")
+        t.setWordWrap(True)
+        v.addWidget(t)
+        self.tbl_holes = _table(["No", "Çap mm", "Derinlik mm", "Tip", "Diş", "Hatve", "Diş boyu mm", "Not", ""],
+                                stretch_col=7)
+        v.addWidget(self.tbl_holes, 1)
+        self.lbl_holes = QLabel("")
+        v.addWidget(self.lbl_holes)
+        return w
+
+    def fill_holes(self):
+        if not self.part:
+            return
+        hs = self.part.rec.holes
+        t = self.tbl_holes
+        t.setRowCount(len(hs))
+        for i, h in enumerate(hs):
+            note = h.thread_warning() or ("elle düzenlendi" if h.user_edited else "")
+            vals = [h.id, num(h.diameter, 2), num(h.depth, 2), "boydan" if h.through else "kör",
+                    h.thread or "—", num(h.pitch, 2) if h.thread else "", num(h.thread_len, 1) if h.thread else "",
+                    note]
+            for j, val in enumerate(vals):
+                it = _item(val, j in (0, 1, 2, 5, 6), bold=(j == 4 and bool(h.thread)))
+                if j == 4 and h.thread:
+                    it.setForeground(Qt.magenta)
+                t.setItem(i, j, it)
+            t.setCellWidget(i, 8, self._edit_button(lambda _=False, k=h.id: self.edit_hole(k)))
+        n = sum(1 for h in hs if h.thread)
+        self.lbl_holes.setText(f"{len(hs)} delik, {n} dişli.")
+
+    def edit_hole(self, hid: int):
+        if not self.part:
+            return
+        h = next((x for x in self.part.rec.holes if x.id == hid), None)
+        if h is None:
+            return
+        self.tabs.setCurrentIndex(self.tabs.indexOf(self.tbl_holes.parentWidget()))
+        self.tbl_holes.selectRow(self.part.rec.holes.index(h))
+        d = ThreadDialog(h, self)
+        if not d.exec():
+            return
+        name, pitch, length = d.result_values()
+        h.set_thread(name, pitch, length)
+        h.user_edited = True
+        self.part.routes.clear()
+        self.viewer.refresh_holes()
+        self.fill_holes()
+        self.fill_part_info()
+        self.recalc()
+        self.statusBar().showMessage(f"Delik {hid}: " + (h.thread_text() or "dişsiz"), 5000)
+
+    # ------------------------------------------------------------ işlem ağacı
+    def current_result(self):
+        if not self.evaluation:
+            return None
+        for r in self.evaluation.results:
+            if r.route.name == self.route_name:
+                return r
+        return self.evaluation.results[0]
+
+    def rebuild_tree(self):
+        res = self.current_result()
+        if res is None or not self.part:
+            self.viewer.tree.set_stages([], {})
+            return
+        try:
+            self.stages = stagemod.build_stages(self.part, res, self.evaluation)
+        except Exception as exc:  # noqa: BLE001
+            self.statusBar().showMessage(f"İşlem ağacı oluşturulamadı: {exc}", 8000)
+            return
+        cache = self.part.__dict__.setdefault("_thumbs", {})
+        thumbs = {}
+        from .thumbs import render
+        for i, st in enumerate(self.stages):
+            if st.kind == "proses":
+                continue
+            key = f"{st.kind}:{st.title}"
+            if key not in cache:
+                try:
+                    col = (150, 175, 215) if st.kind == "ham" else (176, 184, 196)
+                    cache[key] = render(st.shape, (176, 88), col)
+                except Exception:  # noqa: BLE001
+                    cache[key] = None
+            thumbs[i] = cache[key]
+        sel = self.viewer.tree.selected
+        self.viewer.tree.set_stages(self.stages, thumbs)
+        if 0 <= sel < len(self.stages):
+            self.viewer.tree.set_selected(sel)
+
+    def on_tree_state(self, i: int):
+        st = self.stages[i]
+        self.viewer.show_stage(st.shape, st.kind)
+        self.tbl_ops.clearSelection()
+        self.statusBar().showMessage(f"3B görüntü: {st.title}", 4000)
+
+    def on_tree_process(self, i: int, pos):
+        st = self.stages[i]
+        self.select_ops_for(st.machine)
+        menu = QMenu(self)
+        menu.addSection("Bu adım için proses seçenekleri")
+        for name, cost, cur in st.alternatives:
+            a = menu.addAction(f"{'✓ ' if cur else '   '}{name}  ·  rota birim maliyeti {tl(cost)}")
+            a.setData(name)
+        chosen = menu.exec(pos)
+        self.viewer.repaint_3d()
+        if chosen and chosen.data() and chosen.data() != (self.current_result().route.name):
+            self.route_name = chosen.data()
+            self.select_route_row()
+            self.statusBar().showMessage(f"Rota değiştirildi: {self.route_name}", 5000)
+
+    def select_ops_for(self, machine: str | None):
+        if not machine:
+            return
+        self.tabs.setCurrentIndex(self.tabs.indexOf(self.tbl_ops.parentWidget()))
+        name = MACHINE_NAMES.get(machine, machine)
+        t = self.tbl_ops
+        t.blockSignals(True)
+        t.clearSelection()
+        t.setSelectionMode(QAbstractItemView.MultiSelection)
+        first = None
+        for r in range(t.rowCount()):
+            it = t.item(r, 0)
+            if it and it.text() == name:
+                t.selectRow(r)
+                first = r if first is None else first
+        t.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        t.blockSignals(False)
+        if first is not None:
+            t.scrollToItem(t.item(first, 0))
+
+    def on_ops_selected(self):
+        rows = {i.row() for i in self.tbl_ops.selectedIndexes()}
+        if not rows or not self.stages:
+            return
+        it = self.tbl_ops.item(min(rows), 0)
+        if it is None:
+            return
+        for i, st in enumerate(self.stages):
+            if st.kind == "proses" and MACHINE_NAMES.get(st.machine, st.machine) == it.text():
+                self.viewer.tree.set_selected(i)
+                break
+
+    def select_route_row(self):
+        names = [r.route.name for r in self.evaluation.results]
+        row = names.index(self.route_name) if self.route_name in names else 0
+        self.tbl_routes.selectRow(row)
+        self.show_ops()
 
     def _build_corner_tab(self):
         w = QWidget()
@@ -697,6 +874,9 @@ class MainWindow(QMainWindow):
         self.viewer.show_part(pa, self.cb_stock.isChecked())
         self.fill_part_info()
         self.fill_corners()
+        self.fill_holes()
+        self.route_name = None
+        self.viewer.tree.selected = -1
         if body is None:
             # her yeni parça için malzeme elle seçilir
             self.cmb_mat.blockSignals(True)
@@ -769,6 +949,8 @@ class MainWindow(QMainWindow):
             self.tbl_break.setRowCount(0)
             self.tbl_qty.setRowCount(0)
             self.lbl_summary.setText("<b>Malzeme seçin.</b> Her parça için malzeme hazır listeden elle seçilir.")
+            self.evaluation = None
+            self.viewer.tree.set_stages([], {})
             self.a_pdf.setEnabled(False)
             self.a_xls.setEnabled(False)
             return
@@ -787,7 +969,10 @@ class MainWindow(QMainWindow):
                     tl(r.unit_cost), tl(r.unit_price)]
             for j, val in enumerate(vals):
                 t.setItem(i, j, _item(val, j >= 1, bold=(i == 0)))
-        t.selectRow(0)
+        names = [r.route.name for r in ev.results]
+        if self.route_name not in names:
+            self.route_name = None
+        t.selectRow(names.index(self.route_name) if self.route_name else 0)
         t.blockSignals(False)
         lo, hi = ev.low_high
         mode = "optimize" if ev.mode == MODE_OPTIMIZED else "manuel/TXT"
@@ -799,7 +984,7 @@ class MainWindow(QMainWindow):
             f"Önerilen: <b>{ev.best.route.name}</b> · birim maliyet <b>{tl(ev.best.unit_cost)}</b> · "
             f"teklif <b>{tl(ev.best.unit_price)}</b><br>Rotalar arası ortalama {tl(ev.average)} "
             f"(aralık {tl(lo)} – {tl(hi)}) · {self.sp_qty.value()} adet · mod: {mode}{cal}")
-        b = ev.best
+        b = self.current_result() or ev.best
         rows = [(f"Hammadde ({num(b.material_kg, 3)} kg ham, %{num(self.settings.prices.scrap * 100, 0)} fire)",
                  b.material_cost)]
         for m in b.machines:
@@ -831,6 +1016,8 @@ class MainWindow(QMainWindow):
             return
         rows = {i.row() for i in self.tbl_routes.selectedIndexes()}
         r = self.evaluation.results[min(rows) if rows else 0]
+        if rows:
+            self.route_name = r.route.name if min(rows) > 0 else None
         ops = r.route.ops
         t = self.tbl_ops
         t.setRowCount(len(ops) + len(r.machines))
@@ -854,6 +1041,7 @@ class MainWindow(QMainWindow):
         self.lbl_ops.setText(f"Rota: <b>{r.route.name}</b>" + (f"  ·  {notes}" if notes else ""))
         self.lbl_ops_total.setText(f"Toplam {num(r.total_minutes)} dk/parça, hazırlık "
                                    f"{num(sum(m.setup_min for m in r.machines), 0)} dk/iş")
+        self.rebuild_tree()
 
     # =====================================================================
     # Keskin köşeler
@@ -934,16 +1122,9 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"Rapor kaydedildi: {p}", 8000)
 
     def viewer_image(self) -> str | None:
-        if not self.viewer.ok or not self.viewer.occ._initialized:
-            return None
         import tempfile
         path = str(Path(tempfile.gettempdir()) / "stepmaliyet_view.png")
-        try:
-            if self.viewer.occ.view.Dump(path):
-                return path
-        except Exception:  # noqa: BLE001
-            return None
-        return None
+        return path if self.viewer.dump(path) else None
 
     def closeEvent(self, e):  # noqa: N802
         if self.dirty:

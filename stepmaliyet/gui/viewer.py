@@ -1,29 +1,41 @@
-"""OpenCascade 3B görüntüleyici (PySide6).
+"""OpenCascade 3B görüntüleyici (PySide6), CATIA V5 fare düzeni.
 
-Sol tuş: döndür · sağ/orta tuş: kaydır · tekerlek: yakınlaştır
-Köşe seçim modunda sol tık bir keskin köşeyi "keskin kalsın" olarak işaretler.
+  Orta tuş sürükle ................ kaydır (pan)
+  Orta tuş basılı + sol/sağ basılı  döndür (ekran merkezi etrafında)
+  Orta tuş basılı + sol/sağ tıkla
+     bırak, orta tuşla yukarı/aşağı  yakınlaştır / uzaklaştır
+  Orta tuş tıklama ................ tıklanan noktayı ekran merkezine al
+  Sol tık ........................ seçim (delik / keskin köşe)
+  Tekerlek ....................... imleç noktasına yakınlaştır (ek kolaylık)
 """
 from __future__ import annotations
 
 import ctypes
+import math
 import sys
+import time
 
+import numpy as np
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 try:
-    from OCP.AIS import AIS_ColoredShape, AIS_InteractiveContext, AIS_Shape, AIS_DisplayMode
-    from OCP.Aspect import Aspect_DisplayConnection, Aspect_TypeOfTriedronPosition
-    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
+    from OCP.AIS import AIS_ColoredShape, AIS_DisplayMode, AIS_InteractiveContext, AIS_Shape, AIS_TextLabel
+    from OCP.Aspect import Aspect_DisplayConnection, Aspect_TypeOfLine, Aspect_TypeOfTriedronPosition
+    from OCP.Graphic3d import Graphic3d_ZLayerId_Topmost
     from OCP.OpenGl import OpenGl_GraphicDriver
     from OCP.Prs3d import Prs3d_LineAspect
-    from OCP.Aspect import Aspect_TypeOfLine
     from OCP.Quantity import Quantity_Color, Quantity_TypeOfColor
+    from OCP.TCollection import TCollection_ExtendedString
+    from OCP.TopAbs import TopAbs_FACE
     from OCP.V3d import V3d_Viewer
-    from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
+    from OCP.gp import gp_Pnt
     OCC_OK = True
 except Exception:  # noqa: BLE001
     OCC_OK = False
+
+from ..stages import stock_shape
+from .tree_overlay import TreeOverlay
 
 
 def _rgb(r, g, b):
@@ -31,15 +43,16 @@ def _rgb(r, g, b):
 
 
 PART = (176, 184, 196)
-HOLE = (232, 190, 90)
+HOLE = (232, 190, 90)          # düz delik (sarı)
+THREAD = (205, 55, 160)        # dişli delik (eflatun)
 FREE = (150, 120, 200)
-CORNER = (220, 50, 50)        # radyus kabul edilen köşe
-CORNER_SHARP = (20, 150, 90)  # keskin kalacak köşe
-HOVER = (255, 140, 0)
+CORNER = (220, 50, 50)         # radyus kabul edilen köşe
+CORNER_SHARP = (20, 150, 90)   # keskin kalacak köşe
+STAGE = (160, 172, 190)
 
 
 class _OccWidget(QWidget):
-    cornerClicked = Signal(int)
+    leftClicked = Signal(int, int)       # piksel (cihaz)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -58,14 +71,25 @@ class _OccWidget(QWidget):
         self.context = AIS_InteractiveContext(self.viewer)
         self.context.SetDisplayMode(AIS_DisplayMode.AIS_Shaded, True)
         self._initialized = False
-        self._last = None
-        self._button = None
-        self._moved = False
-        self.corner_objs: dict[int, object] = {}
-        self.pick_corners = False
         self._fit_pending = False
+        self._size = None
+        self.hover_pick = False
+        # CATIA fare durumu
+        self._mid = False
+        self._mode = None                # None, pan, rotate, zoom
+        self._last = None
+        self._mid_start = None
+        self._mid_moved = False
+        self._combo_start = None
+        self._combo_moved = False
+        self._combo_t = 0.0
+        self._rot_start = None
+        self._rot_center = None
+        self._zoom_start = None
+        self._zoom_scale = 1.0
+        self._left_start = None
 
-    # --- Qt / OCC bağlantısı ------------------------------------------------
+    # --- Qt / OCC bağlantısı --------------------------------------------------
     def paintEngine(self):  # noqa: N802
         return None
 
@@ -92,8 +116,7 @@ class _OccWidget(QWidget):
             return
         self.view.SetWindow(self._window())
         self.view.SetBackgroundColor(_rgb(245, 246, 248))
-        self.view.TriedronDisplay(Aspect_TypeOfTriedronPosition.Aspect_TOTP_RIGHT_LOWER,
-                                  Quantity_Color(), 0.08)
+        self.view.TriedronDisplay(Aspect_TypeOfTriedronPosition.Aspect_TOTP_RIGHT_LOWER, Quantity_Color(), 0.08)
         try:
             p = self.view.ChangeRenderingParams()
             p.IsAntialiasingEnabled = True
@@ -109,7 +132,7 @@ class _OccWidget(QWidget):
 
     def paintEvent(self, e):  # noqa: N802
         self._init()
-        if getattr(self, "_size", None) != self.size():
+        if self._size != self.size():
             self._size = self.size()
             self.view.MustBeResized()
             if self._fit_pending:
@@ -122,7 +145,7 @@ class _OccWidget(QWidget):
         if self._initialized:
             self.view.MustBeResized()
 
-    # --- fare ------------------------------------------------------------------
+    # --- fare: CATIA düzeni ----------------------------------------------------------
     def _xy(self, e):
         r = self.devicePixelRatioF()
         p = e.position()
@@ -130,50 +153,105 @@ class _OccWidget(QWidget):
 
     def wheelEvent(self, e):  # noqa: N802
         x, y = self._xy(e)
-        d = e.angleDelta().y()
-        step = 30 if d > 0 else -30
+        step = 30 if e.angleDelta().y() > 0 else -30
         self.view.StartZoomAtPoint(x, y)
         self.view.ZoomAtPoint(x, y, x + step, y + step)
 
+    def _start_pan(self, x, y):
+        self._mode = "pan"
+        self._last = (x, y)
+        self.setCursor(Qt.SizeAllCursor)
+
+    def _start_rotate(self, x, y):
+        self._mode = "rotate"
+        self._rot_start = (x, y)
+        self._rot_center = self.view.At()
+        cx, cy, cz = self._rot_center
+        self.view.Rotate(0.0, 0.0, 0.0, cx, cy, cz, True)
+        self.setCursor(Qt.ClosedHandCursor)
+
+    def _start_zoom(self, x, y):
+        self._mode = "zoom"
+        self._zoom_start = (x, y)
+        self._zoom_scale = self.view.Camera().Scale()
+        self.setCursor(Qt.SizeVerCursor)
+
     def mousePressEvent(self, e):  # noqa: N802
         self.setFocus()
-        self._last = self._xy(e)
-        self._button = e.button()
-        self._moved = False
-        if e.button() == Qt.LeftButton:
-            self.view.StartRotation(*self._last)
+        x, y = self._xy(e)
+        b = e.button()
+        if b == Qt.MiddleButton:
+            self._mid = True
+            self._mid_start = (x, y)
+            self._mid_moved = False
+            if e.buttons() & (Qt.LeftButton | Qt.RightButton):
+                self._start_rotate(x, y)
+            else:
+                self._start_pan(x, y)
+        elif b in (Qt.LeftButton, Qt.RightButton):
+            if self._mid:
+                self._combo_start = (x, y)
+                self._combo_moved = False
+                self._combo_t = time.monotonic()
+                self._start_rotate(x, y)
+            elif b == Qt.LeftButton:
+                self._left_start = (x, y)
 
     def mouseMoveEvent(self, e):  # noqa: N802
         x, y = self._xy(e)
-        if self._button == Qt.LeftButton:
-            if self._last and (abs(x - self._last[0]) + abs(y - self._last[1])) > 3:
-                self._moved = True
-            if self._moved:
-                self.view.Rotation(x, y)
-        elif self._button in (Qt.RightButton, Qt.MiddleButton):
+        if self._mid and self._mid_start and abs(x - self._mid_start[0]) + abs(y - self._mid_start[1]) > 3:
+            self._mid_moved = True
+        if self._mode == "pan":
             lx, ly = self._last
-            self.view.Pan(x - lx, ly - y)
-            self._last = (x, y)
-            self._moved = True
-        elif self.pick_corners:
+            if (x, y) != (lx, ly):
+                self.view.Pan(x - lx, ly - y)
+                self._last = (x, y)
+        elif self._mode == "rotate":
+            sx, sy = self._rot_start
+            if self._combo_start and abs(x - self._combo_start[0]) + abs(y - self._combo_start[1]) > 3:
+                self._combo_moved = True
+            k = math.pi / max(300, self.height() * self.devicePixelRatioF())
+            cx, cy, cz = self._rot_center
+            # nesne fareyi izler: sağa sürükle → ön yüz sağa döner
+            self.view.Rotate((x - sx) * k, -(y - sy) * k, 0.0, cx, cy, cz, False)
+        elif self._mode == "zoom":
+            dy = y - self._zoom_start[1]
+            self.view.Camera().SetScale(self._zoom_scale * math.exp(dy * 0.006))
+            self.view.Redraw()
+        elif self.hover_pick and not (e.buttons() & Qt.LeftButton):
             self.context.MoveTo(x, y, self.view, True)
 
     def mouseReleaseEvent(self, e):  # noqa: N802
-        if e.button() == Qt.LeftButton and not self._moved and self.pick_corners:
-            x, y = self._xy(e)
-            self.context.MoveTo(x, y, self.view, True)
-            if self.context.HasDetected():
-                obj = self.context.DetectedInteractive()
-                for cid, o in self.corner_objs.items():
-                    if o is obj or (hasattr(o, "IsEqual") and o.IsEqual(obj)):
-                        self.cornerClicked.emit(cid)
-                        break
-        self._button = None
+        x, y = self._xy(e)
+        b = e.button()
+        if b == Qt.MiddleButton:
+            if self._mode == "pan" and not self._mid_moved:
+                self.view.SetCenter(x, y)          # CATIA: orta tık = merkeze al
+            self._mid = False
+            self._mode = None
+            self._combo_start = None
+            self.unsetCursor()
+        elif b in (Qt.LeftButton, Qt.RightButton) and self._mid:
+            quick = time.monotonic() - self._combo_t < 0.6
+            if self._mode == "rotate" and not self._combo_moved and quick:
+                self._start_zoom(x, y)             # orta basılıyken tık-bırak: zoom modu
+            else:
+                self._start_pan(x, y)
+            self._combo_start = None
+        elif b == Qt.LeftButton and self._left_start:
+            sx, sy = self._left_start
+            self._left_start = None
+            if abs(x - sx) + abs(y - sy) <= 3:
+                self.leftClicked.emit(x, y)
+
+
+
 
 
 class Viewer(QWidget):
-    """3B görüntü; OpenGL açılamazsa açıklama gösterir."""
+    """3B görüntü + üstünde işlem ağacı. OpenGL açılamazsa açıklama gösterir."""
     cornerClicked = Signal(int)
+    holeClicked = Signal(int)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -183,16 +261,25 @@ class Viewer(QWidget):
         if OCC_OK:
             try:
                 self.occ = _OccWidget(self)
-                self.occ.cornerClicked.connect(self.cornerClicked)
+                self.occ.leftClicked.connect(self._on_left_click)
                 lay.addWidget(self.occ)
             except Exception as exc:  # noqa: BLE001
                 self.occ = None
                 self._fallback(lay, f"3B görüntü başlatılamadı: {exc}")
         else:
             self._fallback(lay, "3B görüntü kütüphanesi yüklenemedi")
+        self.tree = TreeOverlay(self)
+        self.tree.maskChanged.connect(self.repaint_3d)
+        self.tree.raise_()
+        self.analysis = None
+        self.pick_corners = False
+        self.show_labels = True
         self._part = None
         self._stock = None
-        self._corners = []
+        self._stage = None
+        self._stock_on = True
+        self.corner_objs: dict[int, object] = {}
+        self.label_objs: dict[int, object] = {}
 
     def _fallback(self, lay, text):
         lab = QLabel(text + "\n\nHesaplama ve raporlar 3B görüntü olmadan da çalışır.")
@@ -200,29 +287,30 @@ class Viewer(QWidget):
         lab.setWordWrap(True)
         lay.addWidget(lab)
 
+    def resizeEvent(self, e):  # noqa: N802
+        super().resizeEvent(e)
+        self.tree.setGeometry(0, 0, 214, self.height())
+        self.tree.raise_()
+
     @property
     def ok(self) -> bool:
         return self.occ is not None
 
-    def set_pick_mode(self, on: bool):
-        if not self.ok:
-            return
-        self.occ.pick_corners = on
-        ctx = self.occ.context
-        for o in self.occ.corner_objs.values():
-            if on:
-                ctx.Activate(o, 0, False)
-            else:
-                ctx.Deactivate(o)
-        if not on:
-            ctx.ClearDetected(True) if hasattr(ctx, "ClearDetected") else None
+    @property
+    def ctx(self):
+        return self.occ.context
 
+    # ------------------------------------------------------------------ parça
     def show_part(self, analysis, show_stock: bool = True):
+        self.analysis = analysis
+        self._stock_on = show_stock
         if not self.ok:
             return
-        ctx = self.occ.context
+        ctx = self.ctx
         ctx.RemoveAll(False)
-        self.occ.corner_objs.clear()
+        self.corner_objs.clear()
+        self.label_objs.clear()
+        self._stage = None
         G, R = analysis.geom, analysis.rec
         ais = AIS_ColoredShape(G.shape)
         ais.SetColor(_rgb(*PART))
@@ -232,92 +320,206 @@ class Viewer(QWidget):
             dr.SetFaceBoundaryAspect(Prs3d_LineAspect(_rgb(60, 66, 80), Aspect_TypeOfLine.Aspect_TOL_SOLID, 1.0))
         except Exception:  # noqa: BLE001
             pass
-        for h in R.holes:
-            for fi in h.faces:
-                ais.SetCustomColor(G.face_shape(fi), _rgb(*HOLE))
         for f in G.faces:
             if f.stype in ("freeform", "other"):
                 ais.SetCustomColor(G.face_shape(f.index), _rgb(*FREE))
-        ctx.Display(ais, AIS_DisplayMode.AIS_Shaded.value if hasattr(AIS_DisplayMode.AIS_Shaded, "value") else 1,
-                    -1, False)
-        ctx.Deactivate(ais)
         self._part = ais
-        self._stock = None
+        self._color_holes()
+        ctx.Display(ais, 1, AIS_Shape.SelectionMode_s(TopAbs_FACE), False)
+        self._stock = AIS_Shape(stock_shape(R))
+        self._stock.SetColor(_rgb(90, 140, 220))
+        self._stock.SetTransparency(0.85)
         if show_stock:
-            self._show_stock(R)
+            ctx.Display(self._stock, 1, -1, False)
+            ctx.Deactivate(self._stock)
         for c in R.corners:
-            self._add_corner(G, c)
-        self.set_pick_mode(self.occ.pick_corners)
-        self.occ.view.SetProj(1, -1, 1) if hasattr(self.occ.view, "SetProj") else None
+            o = AIS_Shape(G.edge_shape(c.edge))
+            o.SetWidth(5.0)
+            o.SetColor(_rgb(*(CORNER_SHARP if c.keep_sharp else CORNER)))
+            ctx.Display(o, 0, 0, False)
+            ctx.SetZLayer(o, Graphic3d_ZLayerId_Topmost)
+            self.corner_objs[c.id] = o
+        self._labels()
+        self._activation()
         self.occ._fit_pending = True
         if self.occ._initialized:
+            self.occ.view.SetProj(1, -1, 1)
             self.occ.view.MustBeResized()
             self.occ.view.FitAll(0.1, True)
         ctx.UpdateCurrentViewer()
         self.occ.update()
 
-    def _show_stock(self, R):
-        ctx = self.occ.context
-        center = R.stock_center
-        if R.stock.kind == "cubuk":
-            dia, length = R.stock.dims
-            ax = R.axis
-            base = center - ax * length / 2
-            shape = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*map(float, base)), gp_Dir(*map(float, ax))),
-                                             dia / 2, length).Shape()
-        else:
-            sx, sy, sz = R.stock.dims
-            F = R.frame
-            corner = center - F[0] * sx / 2 - F[1] * sy / 2 - F[2] * sz / 2
-            ax2 = gp_Ax2(gp_Pnt(*map(float, corner)), gp_Dir(*map(float, F[2])), gp_Dir(*map(float, F[0])))
-            shape = BRepPrimAPI_MakeBox(ax2, sx, sy, sz).Shape()
-        st = AIS_Shape(shape)
-        st.SetColor(_rgb(90, 140, 220))
-        st.SetTransparency(0.85)
-        ctx.Display(st, 1, -1, False)
-        ctx.Deactivate(st)
-        self._stock = st
+    def _color_holes(self):
+        G, R = self.analysis.geom, self.analysis.rec
+        for h in R.holes:
+            col = THREAD if h.thread else HOLE
+            for fi in h.faces:
+                self._part.SetCustomColor(G.face_shape(fi), _rgb(*col))
 
-    def toggle_stock(self, on: bool):
-        if not self.ok or self._stock is None:
+    @staticmethod
+    def entry_point(h):
+        if any(np.dot(a, h.axis) > 0.999 for a in h.access):
+            return h.origin + h.axis * h.depth, h.axis
+        return h.origin, -h.axis
+
+    def _labels(self):
+        ctx = self.ctx
+        for o in self.label_objs.values():
+            ctx.Remove(o, False)
+        self.label_objs.clear()
+        if not self.show_labels or self._stage is not None:
             return
-        ctx = self.occ.context
-        if on:
-            ctx.Display(self._stock, 1, -1, True)
-            ctx.Deactivate(self._stock)
-        else:
-            ctx.Erase(self._stock, True)
+        for h in self.analysis.rec.holes:
+            if not h.thread:
+                continue
+            p, d = self.entry_point(h)
+            q = p + d * max(1.0, 0.3 * h.diameter)
+            lab = AIS_TextLabel()
+            txt = f"{h.thread} x {h.pitch:g} - {h.thread_len:g}".replace(".", ",")
+            lab.SetText(TCollection_ExtendedString(txt, True))
+            lab.SetPosition(gp_Pnt(*map(float, q)))
+            lab.SetColor(_rgb(*THREAD))
+            lab.SetHeight(15)
+            lab.SetFont("Arial")
+            ctx.Display(lab, False)
+            ctx.SetZLayer(lab, Graphic3d_ZLayerId_Topmost)
+            ctx.Deactivate(lab)
+            self.label_objs[h.id] = lab
 
-    def _add_corner(self, G, c):
-        o = AIS_Shape(G.edge_shape(c.edge))
-        o.SetWidth(5.0)
-        o.SetColor(_rgb(*(CORNER_SHARP if c.keep_sharp else CORNER)))
-        self.occ.context.Display(o, 0, 0, False)
-        try:
-            from OCP.Graphic3d import Graphic3d_ZLayerId_Topmost
-            self.occ.context.SetZLayer(o, Graphic3d_ZLayerId_Topmost)
-        except Exception:  # noqa: BLE001
-            pass
-        self.occ.corner_objs[c.id] = o
+    def refresh_holes(self):
+        """Diş bilgisi değişince renkleri ve etiketleri yenile."""
+        if not self.ok or self.analysis is None or self._part is None:
+            return
+        self._color_holes()
+        self.ctx.Redisplay(self._part, False)
+        self._labels()
+        self.ctx.UpdateCurrentViewer()
+
+    def set_labels(self, on: bool):
+        self.show_labels = on
+        if self.ok and self.analysis is not None:
+            self._labels()
+            self.ctx.UpdateCurrentViewer()
+
+    # ------------------------------------------------------------------ seçim
+    def _activation(self):
+        ctx = self.ctx
+        for o in self.corner_objs.values():
+            if self.pick_corners and self._stage is None:
+                ctx.Activate(o, 0, False)
+            else:
+                ctx.Deactivate(o)
+        if self._part is not None:
+            fm = AIS_Shape.SelectionMode_s(TopAbs_FACE)
+            if not self.pick_corners and self._stage is None:
+                ctx.Activate(self._part, fm, False)
+            else:
+                ctx.Deactivate(self._part, fm)
+        self.occ.hover_pick = self.pick_corners
+
+    def set_pick_mode(self, on: bool):
+        self.pick_corners = on
+        if self.ok and self.analysis is not None:
+            self._activation()
+            self.ctx.ClearDetected(True)
+
+    def _on_left_click(self, x, y):
+        if self.analysis is None:
+            return
+        ctx = self.ctx
+        ctx.MoveTo(x, y, self.occ.view, False)
+        if not ctx.HasDetected():
+            return
+        if self.pick_corners:
+            obj = ctx.DetectedInteractive()
+            for cid, o in self.corner_objs.items():
+                if o is obj or (hasattr(o, "IsEqual") and o.IsEqual(obj)):
+                    self.cornerClicked.emit(cid)
+                    break
+        else:
+            if ctx.HasDetectedShape():
+                shp = ctx.DetectedShape()
+                G = self.analysis.geom
+                for h in self.analysis.rec.holes:
+                    if any(G.face_shape(fi).IsSame(shp) for fi in h.faces):
+                        self.holeClicked.emit(h.id)
+                        break
+            ctx.ClearDetected(True)
 
     def update_corner(self, c):
         if not self.ok:
             return
-        o = self.occ.corner_objs.get(c.id)
-        if o is None:
-            return
-        o.SetColor(_rgb(*(CORNER_SHARP if c.keep_sharp else CORNER)))
-        self.occ.context.Redisplay(o, True)
+        o = self.corner_objs.get(c.id)
+        if o is not None:
+            o.SetColor(_rgb(*(CORNER_SHARP if c.keep_sharp else CORNER)))
+            self.ctx.Redisplay(o, True)
 
     def highlight_corner(self, c):
         if not self.ok:
             return
-        o = self.occ.corner_objs.get(c.id)
+        o = self.corner_objs.get(c.id)
         if o is not None:
-            ctx = self.occ.context
-            ctx.ClearSelected(False)
-            ctx.AddOrRemoveSelected(o, True)
+            self.ctx.ClearSelected(False)
+            self.ctx.AddOrRemoveSelected(o, True)
+
+    # ------------------------------------------------------------------ aşamalar
+    def show_stage(self, shape, kind: str):
+        """İşlem ağacında seçilen hali göster (son: parçanın kendisi)."""
+        if not self.ok or self.analysis is None:
+            return
+        ctx = self.ctx
+        if self._stage is not None:
+            ctx.Remove(self._stage, False)
+            self._stage = None
+        if kind == "son" or shape is None:
+            ctx.Display(self._part, 1, AIS_Shape.SelectionMode_s(TopAbs_FACE), False)
+            for o in self.corner_objs.values():
+                ctx.Display(o, 0, 0, False)
+            if self._stock_on:
+                ctx.Display(self._stock, 1, -1, False)
+                ctx.Deactivate(self._stock)
+        else:
+            ctx.Erase(self._part, False)
+            ctx.Erase(self._stock, False)
+            for o in self.corner_objs.values():
+                ctx.Erase(o, False)
+            st = AIS_Shape(shape)
+            st.SetColor(_rgb(*STAGE) if kind == "ara" else _rgb(150, 175, 215))
+            try:
+                dr = st.Attributes()
+                dr.SetFaceBoundaryDraw(True)
+                dr.SetFaceBoundaryAspect(Prs3d_LineAspect(_rgb(60, 66, 80), Aspect_TypeOfLine.Aspect_TOL_SOLID,
+                                                          1.0))
+            except Exception:  # noqa: BLE001
+                pass
+            ctx.Display(st, 1, -1, False)
+            ctx.Deactivate(st)
+            self._stage = st
+        self._labels()
+        self._activation()
+        ctx.UpdateCurrentViewer()
+
+    def toggle_stock(self, on: bool):
+        self._stock_on = on
+        if not self.ok or self._stock is None or self._stage is not None:
+            return
+        if on:
+            self.ctx.Display(self._stock, 1, -1, True)
+            self.ctx.Deactivate(self._stock)
+        else:
+            self.ctx.Erase(self._stock, True)
+
+    def repaint_3d(self):
+        if self.ok and self.occ._initialized:
+            self.occ.view.Redraw()
+            self.occ.update()
 
     def fit(self):
         if self.ok and self.occ._initialized:
             self.occ.view.FitAll(0.1, True)
+
+    def dump(self, path: str) -> bool:
+        try:
+            return bool(self.ok and self.occ._initialized and self.occ.view.Dump(path))
+        except Exception:  # noqa: BLE001
+            return False

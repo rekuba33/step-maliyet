@@ -155,3 +155,53 @@ def test_nist_benchmark(name, S):
     ev = pa.evaluate(S, "AL6061", 10)
     assert pa.rec.part_class == "prizmatik"
     assert ev.best.unit_cost > 0 and len(pa.rec.holes) >= 10
+
+
+# ---------------------------------------------------------------- dişler
+def test_thread_tables():
+    from stepmaliyet import threads
+    assert threads.coarse_pitch("M3") == 0.5
+    assert threads.coarse_pitch("M8") == 1.25
+    assert threads.from_hole_diameter(6.8)[0] == "M8"
+    assert threads.from_hole_diameter(2.5)[0] == "M3"
+
+
+def test_partial_thread_reduces_tap_time(S):
+    pa = analyse_file(sample("ornek_cepli_blok.step"), S)
+    h = next(h for h in pa.rec.holes if h.thread)
+    assert h.thread == "M8" and h.drill_d == pytest.approx(6.75, abs=0.06)
+    base = pa.evaluate(S, "AL6061", 10).best.unit_cost
+    h.set_thread("M8", 1.25, 3.0)
+    assert h.thread_len == 3.0 and "M8 × 1,25 – 3" in h.thread_text()
+    pa.routes.clear()
+    shorter = pa.evaluate(S, "AL6061", 10).best.unit_cost
+    assert shorter < base
+    h.set_thread(None)
+    assert h.thread is None and h.drill_d == h.diameter
+
+
+def test_blind_default_thread_length():
+    import numpy as np
+    from stepmaliyet.recognition import Hole
+    h = Hole(5.0, 10.0, np.array([0, 0, 1.0]), np.zeros(3), [])
+    h.set_thread("M6")
+    assert h.pitch == 1.0 and h.thread_len == 7.0
+    h.set_thread("M6", 1.0, 9.5)
+    assert h.thread_warning()
+
+
+# ---------------------------------------------------------------- işlem ağacı
+def test_stages_for_shaft(S, shaft):
+    from stepmaliyet.stages import build_stages
+    from OCP.GProp import GProp_GProps
+    from OCP.BRepGProp import BRepGProp
+    ev = shaft.evaluate(S, "C45", 10)
+    st = build_stages(shaft, ev.best, ev)
+    kinds = [s.kind for s in st]
+    assert kinds[0] == "ham" and kinds[-1] == "son" and "proses" in kinds
+    assert all(s.alternatives for s in st if s.kind == "proses")
+    if "ara" in kinds:
+        ara = st[kinds.index("ara")].shape
+        p = GProp_GProps()
+        BRepGProp.VolumeProperties_s(ara, p)
+        assert p.Mass() == pytest.approx(87051, rel=0.1)

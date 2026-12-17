@@ -30,3 +30,19 @@ def test_main_window_flow():
     assert not w.dirty
     w.dirty = False
     w.close()
+
+
+def test_tree_and_thumbnail():
+    from importlib import resources
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from stepmaliyet.gui.main_window import MainWindow
+    from stepmaliyet.gui import thumbs
+    w = MainWindow()
+    w.load(str(resources.files("stepmaliyet.data.ornekler").joinpath("ornek_mil.step")))
+    w.cmb_mat.setCurrentIndex(w.cmb_mat.findData("C45"))
+    pm = thumbs.render(w.part.geom.shape, (120, 80))
+    assert not pm.isNull() and pm.width() == 120
+    assert len(w.viewer.tree.stages) >= 3
+    w.dirty = False
+    w.close()

@@ -25,6 +25,8 @@ pytest -q
 | `calibration.py` | bilinen maliyetli parçalardan tezgah katsayısı öğrenme |
 | `prices.py` / `settings.py` | TXT fiyat dosyası, kalıcı ayarlar |
 | `report.py` | PDF ve Excel teklif |
-| `gui/` | ana pencere, 3B görüntü (OCC), diyaloglar |
+| `gui/` | ana pencere, 3B görüntü (OCC, CATIA fare düzeni), işlem ağacı katmanı, küçük resimler, diyaloglar |
+| `stages.py` | işlem ağacı adımları ve ara ürün şekilleri |
+| `threads.py` | standart metrik diş tablosu |
 
 Örnek parçalar `stepmaliyet/data/ornekler/` altında; NIST dosyaları [NIST MBE PMI test modelleridir](https://www.nist.gov/el/systems-integration-division-73400/mbe-pmi-validation-and-conformance-testing/download-free-cad) (kamu malı).

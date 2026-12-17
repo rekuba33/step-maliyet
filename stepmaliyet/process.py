@@ -39,6 +39,7 @@ class Operation:
     name: str
     detail: str
     minutes: float           # kesme süresi (dk/parça), boşta hareket dahil
+    holes: list = field(default_factory=list)   # ilgili delik numaraları
 
 
 @dataclass
@@ -72,14 +73,14 @@ def _drill_minutes(d: float, depth: float, vc: float, max_rpm: float, mach: floa
     return t + 0.15                           # punta + pah
 
 
-def _tap_minutes(d_nom: float, pitch: float, depth: float, mach: float) -> float:
+def _tap_minutes(d_nom: float, pitch: float, thread_len: float, mach: float) -> float:
     n = min(1200, 1000 * 12 * math.sqrt(mach) / (math.pi * d_nom))
-    L = min(depth, 2.0 * d_nom) + 2 * pitch
+    L = thread_len + 2 * pitch
     return 2 * L / (pitch * n) + 0.1
 
 
 def _nominal(thread: str) -> float:
-    return float(thread[1:])
+    return float(thread.lstrip("Mm"))
 
 
 def _hole_ops(holes, machine: str, setup_no: int, mach: float, rapid: float) -> tuple[list[Operation], set]:
@@ -90,8 +91,9 @@ def _hole_ops(holes, machine: str, setup_no: int, mach: float, rapid: float) -> 
     # aynı çaplı delikleri tek satırda topla
     groups: dict[tuple, list] = {}
     for h in holes:
-        groups.setdefault((round(h.diameter, 2), h.thread), []).append(h)
-    for (d, thread), hs in sorted(groups.items()):
+        key = (round(h.drill_d, 2), h.thread or "", h.pitch or 0, round(h.thread_len or 0, 1), round(h.depth, 1))
+        groups.setdefault(key, []).append(h)
+    for (d, thread, _p, _l, _dp), hs in sorted(groups.items()):
         t = 0.0
         for h in hs:
             if d > 25:
@@ -104,11 +106,12 @@ def _hole_ops(holes, machine: str, setup_no: int, mach: float, rapid: float) -> 
                 t += _drill_minutes(d, h.depth, vc, rpm, mach)
                 tools.add(("matkap", d))
             if thread:
-                t += _tap_minutes(_nominal(thread), hs[0].pitch, h.depth, mach)
+                t += _tap_minutes(_nominal(thread), h.pitch, h.thread_len or h.depth, mach)
                 tools.add(("kılavuz", thread))
         t *= 1 + rapid
-        name = f"{thread} diş delme + kılavuz" if thread else ("Delik (frezeyle büyütme)" if d > 25 else "Delme")
-        ops.append(Operation(machine, setup_no, name, f"{len(hs)} × {hs[0].label()}", t))
+        name = f"{thread}×{hs[0].pitch:g} delme + kılavuz" if thread else ("Delik (frezeyle büyütme)" if d > 25 else "Delme")
+        ops.append(Operation(machine, setup_no, name, f"{len(hs)} × {hs[0].label()}", t,
+                             holes=[h.id for h in hs]))
         tools.add(("punta", 0))
     return ops, tools
 
@@ -146,7 +149,8 @@ def _routes_rotational(G, R, m, params) -> list[Route]:
         ops.append(Operation(machine, 2, "İnce tornalama", f"{R.turn_area / 100:.1f} cm² yüzey",
                              R.turn_area / 100 / (c["turn_a"] * math.sqrt(m)) * (1 + rapid)))
         hops, tools = _hole_ops(coax, machine, 1, m, rapid)
-        ops += [Operation(o.machine, o.setup_no, "Eksenel " + o.name.lower(), o.detail, o.minutes) for o in hops]
+        ops += [Operation(o.machine, o.setup_no, "Eksenel " + o.name.lower(), o.detail, o.minutes, o.holes)
+                for o in hops]
         ops.append(Operation(machine, 2, "Kesme / ayırma", f"Ø{dia:.0f}", (dia / 2) / (0.08 * min(
             c["max_rpm"], 1000 * 120 * m / (math.pi * dia))) * 1.3))
         n_tools = 4 + len(tools)
@@ -164,7 +168,8 @@ def _routes_rotational(G, R, m, params) -> list[Route]:
     ops, nt = turning_ops("CYTORNA")
     c = CAPS["CYTORNA"]
     hops, tools = _hole_ops(offaxis, "CYTORNA", 2, m, rapid)
-    ops += [Operation(o.machine, o.setup_no, "Canlı takım: " + o.name.lower(), o.detail, o.minutes) for o in hops]
+    ops += [Operation(o.machine, o.setup_no, "Canlı takım: " + o.name.lower(), o.detail, o.minutes, o.holes)
+            for o in hops]
     if v_mill > 0:
         ops.append(Operation("CYTORNA", 2, "Canlı takım frezeleme", f"{v_mill / 1000:.1f} cm³ (düz yüzey/kanal)",
                              v_mill / 1000 / (c["rough_q"] * m) * (1 + rapid)))

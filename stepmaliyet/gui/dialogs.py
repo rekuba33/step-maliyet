@@ -122,3 +122,104 @@ class SampleDialog(QDialog):
             self.setWindowTitle("STEP dosyası ve maliyet gerekli")
             return
         self.accept()
+
+
+class ThreadDialog(QDialog):
+    """Bir deliğin diş bilgisini standart dişlerden seçme."""
+
+    def __init__(self, hole, parent=None):
+        from .. import threads as thr
+        super().__init__(parent)
+        self.hole = hole
+        self.setWindowTitle(f"Delik {hole.id} – diş özellikleri")
+        self.setMinimumWidth(400)
+        form = QFormLayout(self)
+        tip = "boydan" if hole.through else "kör"
+        info = QLabel(f"Modeldeki delik: Ø{hole.diameter:.2f} mm, derinlik {hole.depth:.2f} mm ({tip})")
+        info.setWordWrap(True)
+        form.addRow(info)
+        self.name = QComboBox()
+        self.name.addItem("Dişsiz (düz delik)", None)
+        seen = []
+        for n, _, _ in thr.COARSE:
+            if n not in seen:
+                seen.append(n)
+                self.name.addItem(n, n)
+        self.pitch = QComboBox()
+        self.length = _dspin(0.1, 0.1, 1000, 1, " mm")
+        form.addRow("Diş", self.name)
+        form.addRow("Hatve (diş adımı)", self.pitch)
+        form.addRow("Diş boyu", self.length)
+        self.warn = QLabel("")
+        self.warn.setWordWrap(True)
+        self.warn.setStyleSheet("color:#a05a00")
+        form.addRow(self.warn)
+        self._thr = thr
+        self.name.currentIndexChanged.connect(self._name_changed)
+        self.pitch.currentIndexChanged.connect(self._check)
+        self.length.valueChanged.connect(self._check)
+        if hole.thread:
+            self.name.setCurrentIndex(max(0, self.name.findData(hole.thread)))
+            self._name_changed()
+            i = self.pitch.findData(hole.pitch)
+            if i < 0:
+                self.pitch.addItem(f"{hole.pitch:g}", hole.pitch)
+                i = self.pitch.count() - 1
+            self.pitch.setCurrentIndex(i)
+            self.length.setValue(hole.thread_len)
+        else:
+            guess = min(thr.COARSE, key=lambda t: abs((t[1] - t[2]) - hole.diameter))
+            if abs(guess[1] - hole.diameter) < 0.05:          # model nominal çapla çizilmiş olabilir
+                guess = next(t for t in thr.COARSE if t[0] == guess[0])
+            self._guess = guess[0]
+            self._name_changed()
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.button(QDialogButtonBox.Ok).setText("Uygula")
+        bb.button(QDialogButtonBox.Cancel).setText("Vazgeç")
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        form.addRow(bb)
+        if not hole.thread:
+            hint = QLabel(f"İpucu: Ø{hole.diameter:.1f} için en yakın standart diş {self._guess}.")
+            hint.setStyleSheet("color:#556")
+            form.insertRow(1, hint)
+
+    def _name_changed(self):
+        name = self.name.currentData()
+        self.pitch.blockSignals(True)
+        self.pitch.clear()
+        if name:
+            for n, _, p in self._thr.ALL:
+                if n == name and self.pitch.findData(p) < 0:
+                    coarse = self._thr.coarse_pitch(n) == p
+                    self.pitch.addItem(f"{p:g}" + (" (kaba)" if coarse else " (ince)"), p)
+        self.pitch.blockSignals(False)
+        self.pitch.setEnabled(bool(name))
+        self.length.setEnabled(bool(name))
+        if name and self.length.value() <= 0.1:
+            h = self.hole
+            p = self.pitch.currentData() or 1.0
+            self.length.setValue(h.depth if h.through else max(h.depth - 3 * p, 0.5 * h.depth))
+        self._check()
+
+    def _check(self):
+        name, p, L = self.name.currentData(), self.pitch.currentData(), self.length.value()
+        msgs = []
+        if name and p:
+            h = self.hole
+            drill = self._thr.nominal(name) - p
+            if h.diameter > self._thr.nominal(name) + 0.05:
+                msgs.append(f"Delik çapı (Ø{h.diameter:.2f}) diş çapından büyük.")
+            elif abs(h.diameter - drill) > 0.15 and abs(h.diameter - self._thr.nominal(name)) > 0.05:
+                msgs.append(f"Kılavuz matkabı Ø{drill:.2f} olmalı; modelde Ø{h.diameter:.2f}.")
+            if L > h.depth + 1e-6:
+                msgs.append("Diş boyu delik derinliğinden uzun olamaz.")
+            elif not h.through and L + 2 * p > h.depth + 1e-6:
+                msgs.append("Diş dibe çok yakın: dip kılavuz veya diş frezesi gerekebilir.")
+        self.warn.setText("\n".join(msgs))
+
+    def result_values(self):
+        name = self.name.currentData()
+        if not name:
+            return None, None, None
+        return name, self.pitch.currentData(), min(self.length.value(), self.hole.depth)
