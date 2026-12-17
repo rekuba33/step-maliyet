@@ -12,14 +12,14 @@ STEP dosyasından hammadde, CNC işlem listesi, kullanılan takımlar, tezgah s�
 
 | Menü | İçerik |
 |---|---|
-| **Dosya** | Yeni Maliyet Analizi (yeni sekme), STEP Aç, Analiz Aç, Kaydet, Farklı Kaydet, Rapor Oluştur, Toplu Rapor Oluştur, Sekmeyi Kapat, Çıkış |
+| **Dosya** | Yeni Maliyet Analizi (yeni sekme), STEP Aç, Maliyet Analizi Aç, Kaydet, Farklı Kaydet, Rapor Oluştur, Toplu Rapor Oluştur, Sekmeyi Kapat, Çıkış |
 | **Ayarlar** | Maliyetler, Kalibrasyon (tüm parçalar için ortak), Rapor Çıktı Formatı (PDF / Excel), Para Birimi (TL / Euro / Dolar), Ayarları Kaydet |
 | **Görünüm** | Sığdır, Ön, Arka, Sol, Sağ, Üst, Alt, İzometrik |
 
 ### Birden fazla parça
 
 *Dosya → Yeni Maliyet Analizi* yeni bir sekme açar; o sekmeye *Dosya → STEP Aç* ile parça yüklenir. Sekmeler arasında gezerek parçaları kapatmadan karşılaştırabilirsiniz.
-*Kaydet* analizi (STEP yolu, malzeme, adet, ek işlemler, seçili rota, diş düzenlemeleri, keskin köşeler) `.smaliyet` dosyasına yazar; *Analiz Aç* ile geri açılır. STEP dosyası aynı yerde durmalıdır.
+*Kaydet* analizi (STEP yolu, malzeme, adet, ek işlemler, seçili rota, diş düzenlemeleri, keskin köşeler) `.smaliyet` dosyasına yazar; *Maliyet Analizi Aç* ile geri açılır. STEP dosyası aynı yerde durmalıdır.
 
 ### Rapor
 
@@ -136,3 +136,8 @@ Tabloda her örnek için gerçek maliyet, manuel tahmin ve optimize tahmin; altt
 - Tolerans ve yüzey pürüzlülüğü STEP'ten okunmaz.
 - Dişli delikler, delik çapı standart kılavuz matkap çapına uyuyorsa tanınır (M3–M24).
 - Dosyada birden çok gövde varsa en büyüğü seçilir; üstteki listeden değiştirilebilir.
+
+
+## Dil
+
+Programın tüm pencereleri Türkçedir; soru pencerelerindeki düğmeler de Türkçe (Evet, Hayır, Kaydet ve Çık, Kaydetmeden Çık, Vazgeç).

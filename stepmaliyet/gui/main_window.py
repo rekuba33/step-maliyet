@@ -60,7 +60,7 @@ class MainWindow(QMainWindow):
         m = mb.addMenu("Dosya")
         self._act(m, "Yeni Maliyet Analizi", self.new_analysis, QKeySequence.New)
         self._act(m, "STEP Aç...", self.open_step, QKeySequence.Open)
-        self._act(m, "Analiz Aç...", self.open_project)
+        self._act(m, "Maliyet Analizi Aç...", self.open_project)
         m.addSeparator()
         self.a_save = self._act(m, "Kaydet", self.save_project, QKeySequence.Save)
         self.a_save_as = self._act(m, "Farklı Kaydet...", lambda: self.save_project(True), QKeySequence.SaveAs)
@@ -187,7 +187,7 @@ class MainWindow(QMainWindow):
         (self.page or self.new_analysis()).load(path, body)
 
     def open_project(self):
-        p, _ = QFileDialog.getOpenFileName(self, "Analiz Aç", "", f"{APP_NAME} analizi (*.{PROJECT_EXT})")
+        p, _ = QFileDialog.getOpenFileName(self, "Maliyet Analizi Aç", "", f"{APP_NAME} analizi (*.{PROJECT_EXT})")
         if p:
             self._open_project_path(p)
 
@@ -330,12 +330,14 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, e):  # noqa: N802
         if self.dirty:
-            r = QMessageBox.question(self, "Kaydedilmemiş Değişiklik",
-                                     "Ayarlarda kaydedilmemiş değişiklik var. Kaydedilsin mi?",
-                                     QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel)
-            if r == QMessageBox.Cancel:
+            from .tr import ask
+            r = ask(self, "Kaydedilmemiş Değişiklik",
+                    "Ayarlarda (maliyetler, kalibrasyon) kaydedilmemiş değişiklik var. Çıkmadan önce kaydedilsin mi?",
+                    [("Kaydet ve Çık", QMessageBox.AcceptRole), ("Kaydetmeden Çık", QMessageBox.DestructiveRole),
+                     ("Vazgeç", QMessageBox.RejectRole)])
+            if r == 2:
                 e.ignore()
                 return
-            if r == QMessageBox.Yes:
+            if r == 0:
                 self.save_settings()
         e.accept()

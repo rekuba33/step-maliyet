@@ -12,6 +12,11 @@ datas += d; binaries += b; hiddenimports += h
 binaries += collect_dynamic_libs("vtkmodules")
 binaries += collect_dynamic_libs("cadquery_ocp")
 
+# Qt'nin Türkçe düğme çevirileri (Evet, Hayır, Vazgeç ...)
+import PySide6
+_tr = os.path.join(os.path.dirname(PySide6.__file__), "Qt", "translations")
+datas += [(os.path.join(_tr, f), os.path.join("PySide6", "Qt", "translations"))
+          for f in ("qtbase_tr.qm", "qt_tr.qm") if os.path.exists(os.path.join(_tr, f))]
 datas += [
     (os.path.join(ROOT, "stepmaliyet", "data"), os.path.join("stepmaliyet", "data")),
     (os.path.join(ROOT, "stepmaliyet", "fonts"), os.path.join("stepmaliyet", "fonts")),

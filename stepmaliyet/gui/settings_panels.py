@@ -295,9 +295,10 @@ class PricesPanel(_Panel):
         self.refresh_prices()
 
     def default_settings(self):
-        if QMessageBox.question(self, "Varsayılan değerler",
-                                "Tüm maliyetler yerleşik örnek değerlere dönsün mü? (Kalibrasyon örnekleri "
-                                "korunur. Kalıcı olması için sonra Kaydet'e basın.)") != QMessageBox.Yes:
+        from .tr import yes_no
+        if not yes_no(self, "Varsayılan Değerler",
+                      "Tüm maliyetler yerleşik değerlere dönsün mü? (Kalibrasyon örnekleri "
+                      "korunur. Kalıcı olması için sonra Kaydet'e basın.)"):
             return
         samples = self.settings.samples
         cur, fmt = self.settings.currency, self.settings.report_format

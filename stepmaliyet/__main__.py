@@ -26,6 +26,13 @@ def selftest(out_path: str) -> int:
         except Exception as exc:  # noqa: BLE001
             ok = False
             lines.append(f"HATA {name}: {exc!r}")
+    try:
+        from PySide6.QtCore import QLibraryInfo, QTranslator
+        t = QTranslator()
+        tr_ok = t.load("qtbase_tr", QLibraryInfo.path(QLibraryInfo.TranslationsPath))
+        lines.append("OK Türkçe Qt çevirisi" if tr_ok else "UYARI: Türkçe Qt çevirisi bulunamadı")
+    except Exception as exc:  # noqa: BLE001
+        lines.append(f"UYARI: çeviri denetlenemedi {exc!r}")
     lines.append("SONUC: " + ("BASARILI" if ok else "BASARISIZ"))
     with open(out_path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
@@ -53,6 +60,8 @@ def main():
         except Exception:  # noqa: BLE001
             pass
     app.setStyle("Fusion")
+    from .gui.tr import install
+    install(app)
     w = MainWindow()
     w.show()
     if len(sys.argv) > 1 and sys.argv[1].lower().endswith((".step", ".stp")):

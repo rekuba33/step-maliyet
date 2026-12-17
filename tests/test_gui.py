@@ -145,3 +145,19 @@ def test_corner_button_done_and_remove():
     assert len(R.corners) == n
     p.win.dirty = False
     w.close()
+
+
+def test_turkish_buttons_and_menu_names():
+    from PySide6.QtWidgets import QApplication, QDialogButtonBox
+    app = QApplication.instance() or QApplication([])
+    from stepmaliyet.gui import tr
+    assert tr.install(app)
+    bb = QDialogButtonBox(QDialogButtonBox.Yes | QDialogButtonBox.No | QDialogButtonBox.Cancel)
+    texts = {b.text().replace("&", "") for b in bb.buttons()}
+    assert {"Evet", "Hayır"} <= texts
+    from stepmaliyet.gui.main_window import MainWindow
+    w = MainWindow()
+    names = [a.text() for m in w.menuBar().actions() for a in m.menu().actions()]
+    assert "Maliyet Analizi Aç..." in names and not any("(PDF)" in n for n in names)
+    w.dirty = False
+    w.close()
