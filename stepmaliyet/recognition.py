@@ -100,6 +100,7 @@ class Corner:
     direction: np.ndarray
     faces: tuple[int, ...]
     keep_sharp: bool = False   # kullanıcı keskin kalmasını istedi (özel proses)
+    user_added: bool = False   # program tanımadı, kullanıcı 3B'de seçti
 
     def label(self) -> str:
         x, y, z = self.mid
@@ -504,3 +505,16 @@ def hole_from_face(G: Geometry, R: Recognition, fi: int) -> Hole | None:
     if R.part_class == "donel" and R.axis is not None and _coaxial_line(ax, o, R.axis, R.stock_center, scale):
         h.coaxial = True
     return h
+
+
+def corner_from_edge(G: Geometry, R: Recognition, ei: int) -> Corner | None:
+    """Kullanıcının 3B'de seçtiği kenardan keskin iç köşe oluştur (yalnız içbükey kenar)."""
+    for c in R.corners:
+        if c.edge == ei:
+            return c
+    e = next((x for x in G.edges if x.index == ei), None)
+    if e is None or e.concavity != "concave":
+        return None
+    d = e.direction if e.direction is not None else _unit(e.p2 - e.p1)
+    return Corner(id=max((c.id for c in R.corners), default=0) + 1, edge=ei, length=e.length, mid=e.mid,
+                  direction=d, faces=e.faces, keep_sharp=True, user_added=True)

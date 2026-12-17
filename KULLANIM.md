@@ -79,6 +79,7 @@ Tasarımda keskin bırakılmış iç köşeler, parmak frezenin bırakacağı **
 Bir köşenin gerçekten keskin kalması gerekiyorsa:
 - **Keskin Köşeler** sekmesinde *Keskin Kalsın* kutusunu işaretleyin, ya da
 - 3B ekranın altındaki **Keskin Köşe Seç** kutusunu açın; 3B altında ne yapmanız gerektiği sarı kutuda yazar. Köşeye tıklayın (yeşile döner).
+- Program bir iç köşeyi tanımadıysa (listede yoksa) **Keskin Köşe Seç** açıkken o iç köşenin kenarına tıklayın ya da Keskin Köşeler sekmesindeki **Köşe Ekle** düğmesini kullanın: köşe "Elle Eklendi" olarak listeye girer ve keskin kalacak sayılır. Yalnız içe doğru birleşen kenarlar kabul edilir.
 
 İşaretli her köşe için *Keskin iç köşe (erozyon)* ek gideri eklenir.
 

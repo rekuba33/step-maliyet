@@ -27,7 +27,7 @@ try:
     from OCP.Prs3d import Prs3d_LineAspect
     from OCP.Quantity import Quantity_Color, Quantity_TypeOfColor
     from OCP.TCollection import TCollection_ExtendedString
-    from OCP.TopAbs import TopAbs_FACE
+    from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
     from OCP.V3d import V3d_Viewer
     from OCP.gp import gp_Pnt
     OCC_OK = True
@@ -251,6 +251,7 @@ class Viewer(QWidget):
     cornerClicked = Signal(int)
     holeClicked = Signal(int)
     faceClicked = Signal(int)   # dişli delik ekleme modunda tıklanan yüz
+    edgeClicked = Signal(int)   # köşe seçme modunda tanınmamış kenar
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -413,10 +414,15 @@ class Viewer(QWidget):
                 ctx.Deactivate(o)
         if self._part is not None:
             fm = AIS_Shape.SelectionMode_s(TopAbs_FACE)
+            em = AIS_Shape.SelectionMode_s(TopAbs_EDGE)
             if not self.pick_corners and self._stage is None:
                 ctx.Activate(self._part, fm, False)
             else:
                 ctx.Deactivate(self._part, fm)
+            if self.pick_corners and self._stage is None:
+                ctx.Activate(self._part, em, False)
+            else:
+                ctx.Deactivate(self._part, em)
         self.occ.hover_pick = self.pick_corners
 
     def set_pick_mode(self, on: bool):
@@ -438,6 +444,14 @@ class Viewer(QWidget):
                 if o is obj or (hasattr(o, "IsEqual") and o.IsEqual(obj)):
                     self.cornerClicked.emit(cid)
                     break
+            else:
+                if ctx.HasDetectedShape():
+                    shp = ctx.DetectedShape()
+                    G = self.analysis.geom
+                    ei = next((e.index for e in G.edges if G.edge_shape(e.index).IsSame(shp)), None)
+                    ctx.ClearDetected(True)
+                    if ei is not None:
+                        self.edgeClicked.emit(ei)
         else:
             if ctx.HasDetectedShape():
                 shp = ctx.DetectedShape()
@@ -453,6 +467,19 @@ class Viewer(QWidget):
                         self.holeClicked.emit(h.id)
                         break
             ctx.ClearDetected(True)
+
+    def add_corner(self, c):
+        """Kullanıcının eklediği köşeyi göster."""
+        if not self.ok or self.analysis is None:
+            return
+        o = AIS_Shape(self.analysis.geom.edge_shape(c.edge))
+        o.SetWidth(5.0)
+        o.SetColor(_rgb(*(CORNER_SHARP if c.keep_sharp else CORNER)))
+        self.ctx.Display(o, 0, 0, False)
+        self.ctx.SetZLayer(o, Graphic3d_ZLayerId_Topmost)
+        self.corner_objs[c.id] = o
+        self._activation()
+        self.ctx.UpdateCurrentViewer()
 
     def update_corner(self, c):
         if not self.ok:

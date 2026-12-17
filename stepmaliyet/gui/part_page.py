@@ -19,8 +19,8 @@ from .common import _item, _table, num, tl
 from .dialogs import ThreadDialog
 from .viewer import Viewer
 
-TASK_CORNER = "Parça üzerinde keskin kalmasını istediğiniz köşelere tıklayın (maliyeti artırır). Bitirmek için " \
-              "Keskin Köşe Seç kutusunu kapatın."
+TASK_CORNER = "Parça üzerinde keskin kalmasını istediğiniz köşelere tıklayın (maliyeti artırır). Program köşeyi " \
+              "tanımadıysa o iç köşenin kenarına tıklayın, köşe eklenir. Bitirmek için Keskin Köşe Seç kutusunu kapatın."
 TASK_HOLE = "Diş tanımlamak istediğiniz deliğin iç yüzeyine tıklayın. Bitirmek için Dişli Delik Ekle düğmesine " \
             "tekrar basın."
 PROJECT_EXT = "smaliyet"
@@ -47,6 +47,7 @@ class PartPage(QWidget):
         self.viewer.cornerClicked.connect(self.on_corner_clicked)
         self.viewer.holeClicked.connect(self.edit_hole)
         self.viewer.faceClicked.connect(self.on_face_for_hole)
+        self.viewer.edgeClicked.connect(self.on_edge_for_corner)
         self.viewer.tree.stateClicked.connect(self.on_tree_state)
         self.viewer.tree.processClicked.connect(self.on_tree_process)
         lv.addWidget(self.viewer, 1)
@@ -502,8 +503,15 @@ class PartPage(QWidget):
         self.tbl_corners.itemChanged.connect(self.on_corner_item_changed)
         self.tbl_corners.itemSelectionChanged.connect(self.on_corner_selected)
         v.addWidget(self.tbl_corners, 1)
+        hb = QHBoxLayout()
         self.lbl_corners = QLabel("")
-        v.addWidget(self.lbl_corners)
+        self.lbl_corners.setWordWrap(True)
+        hb.addWidget(self.lbl_corners, 1)
+        b = QPushButton("Köşe Ekle")
+        b.setToolTip("Programın tanımadığı bir iç köşeyi 3B'de kenarına tıklayarak ekleyin.")
+        b.clicked.connect(lambda: self.cb_pick.setChecked(True))
+        hb.addWidget(b)
+        v.addLayout(hb)
         return w
 
     def _edit_button(self, cb):
@@ -727,7 +735,7 @@ class PartPage(QWidget):
             chk.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled | Qt.ItemIsSelectable)
             chk.setCheckState(Qt.Checked if c.keep_sharp else Qt.Unchecked)
             t.setItem(i, 0, chk)
-            t.setItem(i, 1, _item(f"Köşe {c.id}"))
+            t.setItem(i, 1, _item(f"Köşe {c.id}" + (" (Elle Eklendi)" if c.user_added else "")))
             t.setItem(i, 2, _item(num(c.length), True))
             x, y, z = c.mid
             t.setItem(i, 3, _item(f"{num(x)}, {num(y)}, {num(z)}"))
@@ -750,6 +758,26 @@ class PartPage(QWidget):
         rows = {i.row() for i in self.tbl_corners.selectedIndexes()}
         if self.part and rows:
             self.viewer.highlight_corner(self.part.rec.corners[min(rows)])
+
+    def on_edge_for_corner(self, ei: int):
+        """Programın tanımadığı iç köşeyi kullanıcı ekler (keskin kalacak)."""
+        from ..recognition import corner_from_edge
+        if not self.part:
+            return
+        c = corner_from_edge(self.part.geom, self.part.rec, ei)
+        if c is None:
+            self.status("Seçilen kenar bir iç köşe değil (dış kenar ya da düz geçiş). İki yüzün içe doğru "
+                        "birleştiği kenara tıklayın.", 6000)
+            return
+        if c in self.part.rec.corners:
+            self.on_corner_clicked(c.id)
+            return
+        self.part.rec.corners.append(c)
+        self.viewer.add_corner(c)
+        self.fill_corners()
+        self.tbl_corners.selectRow(len(self.part.rec.corners) - 1)
+        self.recalc()
+        self.status(f"Köşe {c.id} eklendi ve keskin kalacak olarak işaretlendi.", 5000)
 
     def on_corner_clicked(self, cid: int):
         if not self.part:
@@ -802,7 +830,8 @@ class PartPage(QWidget):
                 "route": self.route_name,
                 "holes": [{"face": h.faces[0], "thread": h.thread, "pitch": h.pitch, "len": h.thread_len,
                            "edited": h.user_edited} for h in pa.rec.holes] if pa else [],
-                "sharp": [c.id for c in pa.rec.corners if c.keep_sharp] if pa else []}
+                "sharp": [c.id for c in pa.rec.corners if c.keep_sharp and not c.user_added] if pa else [],
+                "added_corners": [c.edge for c in pa.rec.corners if c.user_added] if pa else []}
 
     def save_project(self, path: str):
         Path(path).write_text(json.dumps(self.state(), ensure_ascii=False, indent=1), encoding="utf-8")
@@ -828,10 +857,16 @@ class PartPage(QWidget):
                 pa.rec.holes.append(h)
             h.set_thread(hd.get("thread"), hd.get("pitch"), hd.get("len"))
             h.user_edited = bool(hd.get("edited"))
+        from ..recognition import corner_from_edge
         sharp = set(d.get("sharp", []))
         for c in pa.rec.corners:
             c.keep_sharp = c.id in sharp
             self.viewer.update_corner(c)
+        for ei in d.get("added_corners", []):
+            c = corner_from_edge(pa.geom, pa.rec, ei)
+            if c is not None and c not in pa.rec.corners:
+                pa.rec.corners.append(c)
+                self.viewer.add_corner(c)
         for k, c in self.extra_checks.items():
             c.blockSignals(True)
             c.setChecked(k in d.get("extras", []))

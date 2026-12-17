@@ -229,3 +229,17 @@ def test_add_hole_from_face(S):
     assert threads.guess(8.0)[0] == "M8"         # diş üst çapında modellenmiş delik
     flat = next(f.index for f in pa.geom.faces if f.stype == "plane")  # düzlem: delik değil
     assert hole_from_face(pa.geom, pa.rec, flat) is None
+
+
+def test_add_corner_from_edge(S):
+    from stepmaliyet.recognition import corner_from_edge
+    pa = analyse_file(sample("ornek_cepli_blok.step"), S)
+    known = {c.edge for c in pa.rec.corners}
+    e = next(e for e in pa.geom.edges if e.concavity == "concave" and e.index not in known)
+    base = pa.evaluate(S, "AL6061", 10).best.unit_cost
+    c = corner_from_edge(pa.geom, pa.rec, e.index)
+    assert c and c.keep_sharp and c.user_added
+    pa.rec.corners.append(c)
+    assert pa.evaluate(S, "AL6061", 10).best.unit_cost > base
+    convex = next(e for e in pa.geom.edges if e.concavity == "convex")
+    assert corner_from_edge(pa.geom, pa.rec, convex.index) is None
