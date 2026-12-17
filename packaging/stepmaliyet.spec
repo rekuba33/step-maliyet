@@ -35,6 +35,6 @@ exe = EXE(
     exclude_binaries=True,
     name="RS-KMM",
     console=False,
-    icon=None,
+    icon=os.path.join(ROOT, "stepmaliyet", "data", "icons", "app.ico"),
 )
 coll = COLLECT(exe, a.binaries, a.datas, name="RS-KMM")

@@ -43,6 +43,15 @@ def main():
     from .gui.main_window import MainWindow
     app = QApplication(sys.argv)
     app.setApplicationName("RS KMM")
+    from importlib import resources
+    from PySide6.QtGui import QIcon
+    app.setWindowIcon(QIcon(str(resources.files("stepmaliyet.data.icons").joinpath("app.png"))))
+    if sys.platform == "win32":   # görev çubuğunda Python yerine uygulama simgesi
+        import ctypes
+        try:
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("RS.KMM")
+        except Exception:  # noqa: BLE001
+            pass
     app.setStyle("Fusion")
     w = MainWindow()
     w.show()
