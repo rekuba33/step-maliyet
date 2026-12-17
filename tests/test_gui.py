@@ -17,9 +17,9 @@ def test_main_window_flow():
     from stepmaliyet.gui.main_window import MainWindow
     w = MainWindow()
     w.load(str(resources.files("stepmaliyet.data.ornekler").joinpath("ornek_cepli_blok.step")))
-    assert "Malzeme seçin" in w.lbl_summary.text()          # malzeme elle seçilmeli
-    w.cmb_mat.setCurrentIndex(w.cmb_mat.findData("AL6061"))
+    assert w.cmb_mat.currentData() == "AL6061"              # varsayılan malzeme, ağaç hemen gelir
     assert "Önerilen" in w.lbl_summary.text()
+    assert w.evaluation is not None and w.viewer.tree.stages
     before = w.evaluation.best.unit_cost
     w.tbl_corners.item(0, 0).setCheckState(w.tbl_corners.item(0, 0).checkState().__class__.Checked)
     assert w.evaluation.best.unit_cost > before
@@ -105,10 +105,39 @@ def test_tabs_project_batch_currency(tmp_path):
     # para birimi
     tl_text = p1.tbl_routes.item(0, 3).text()
     w.set_currency("EUR")
-    assert p1.tbl_routes.item(0, 3).text().endswith("€") and tl_text.endswith("TL")
+    assert p1.tbl_routes.item(0, 3).text().endswith("€") and tl_text.endswith("$")   # varsayılan dolar
     w.set_currency("TL")
     w.set_report_format("xlsx")
     assert "Excel" in p1.btn_report.text()
     w.dirty = False
     w.close()
     money.set_currency("TL")
+
+
+def test_corner_button_done_and_remove():
+    from importlib import resources
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from stepmaliyet.gui.main_window import MainWindow
+    w = MainWindow()
+    p = w.page
+    p.load(str(resources.files("stepmaliyet.data.ornekler").joinpath("ornek_cepli_blok.step")))
+    p.cb_pick.click()
+    assert p.cb_pick.isChecked() and p.viewer.btn_done.isVisibleTo(p.viewer)
+    assert "✓" in p.lbl_task.text()
+    p.cb_pick.click()                     # tekrar basmak kapatmaz
+    assert p.cb_pick.isChecked()
+    p.viewer.btn_done.click()             # ✓ ile biter
+    assert not p.cb_pick.isChecked() and not p.viewer.btn_done.isVisibleTo(p.viewer)
+    # elle eklenen köşeye tekrar tıklamak onu kaldırır
+    from stepmaliyet.recognition import corner_from_edge
+    G, R = p.part.geom, p.part.rec
+    known = {c.edge for c in R.corners}
+    c = next(c for c in (corner_from_edge(G, R, e.index) for e in G.edges if e.index not in known) if c)
+    n = len(R.corners)
+    p.on_edge_for_corner(c.edge)
+    assert len(R.corners) == n + 1
+    p.on_corner_clicked(R.corners[-1].id)
+    assert len(R.corners) == n
+    p.win.dirty = False
+    w.close()

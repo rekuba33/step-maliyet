@@ -61,7 +61,7 @@ class Extra:
 
 @dataclass
 class PriceBook:
-    currency: str = "TL"
+    currency: str = "USD"
     usd: float = 35.0
     eur: float = 37.0
     profit: float = 0.20

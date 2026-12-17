@@ -37,7 +37,7 @@ def shaft(S):
 def test_sample_txt_parses_cleanly():
     pb = prices.parse_text(prices.sample_text())
     assert "C45" in pb.materials and "DIK" in pb.machines and "KESKIN_KOSE" in pb.extras
-    assert pb.material_tl_per_kg("C45") == pytest.approx(1.10 * pb.usd)
+    assert pb.material_tl_per_kg("C45") == pytest.approx(0.90 * pb.usd)
     assert 20 in pb.bars and 25 in pb.plates
 
 
@@ -243,3 +243,28 @@ def test_add_corner_from_edge(S):
     assert pa.evaluate(S, "AL6061", 10).best.unit_cost > base
     convex = next(e for e in pa.geom.edges if e.concavity == "convex")
     assert corner_from_edge(pa.geom, pa.rec, convex.index) is None
+
+
+def test_settings_v1_migrates_to_usd_and_new_prices():
+    from stepmaliyet.settings import Settings
+    from stepmaliyet.prices import default_pricebook
+    old = Settings().to_dict()
+    old["version"] = 1
+    old["currency"] = "TL"
+    old["prices"]["usd"] = 35.0
+    for m in old["prices"]["materials"]:
+        if m["code"] == "AL6061":
+            m["price"] = 4.20          # eski varsayılan -> güncellenir
+        if m["code"] == "C45":
+            m["price"] = 1.33          # kullanıcı değiştirmiş -> korunur
+    for e in old["prices"]["extras"]:
+        if e["code"] == "ELOKSAL":
+            e["name"] = "Eloksal"
+    s = Settings.from_dict(old)
+    new = default_pricebook()
+    assert s.currency == "USD"
+    assert s.prices.usd == new.usd
+    assert s.prices.materials["AL6061"].price == new.materials["AL6061"].price
+    assert s.prices.materials["C45"].price == 1.33
+    assert s.prices.extras["ELOKSAL"].name == "Eloksal Kaplama"
+    assert Settings().currency == "USD"

@@ -16,6 +16,19 @@ from .common import _item, _table, num, tl
 from .dialogs import FieldDialog, SampleDialog
 
 
+
+CURS = ["USD", "EUR", "TL"]
+
+
+def _cur(unit: str) -> str:
+    u = (unit or "TL").split("/")[0].upper()
+    return u if u in CURS else "TL"
+
+
+def _basis(unit: str) -> str:
+    b = (unit or "/adet").split("/")[-1].lower()
+    return b if b in ("adet", "kg", "dm2") else "adet"
+
 class _Panel(QWidget):
     def __init__(self, win):
         super().__init__()
@@ -46,8 +59,8 @@ class PricesPanel(_Panel):
         v = QVBoxLayout(inner)
 
         self.tbl_general = _table(["Ayar", "Değer", ""], stretch_col=0)
-        self.tbl_mat = _table(["Kod", "Malzeme", "Fiyat", "TL/kg", "Yoğunluk", "İşlenebilirlik", ""], stretch_col=1)
-        self.tbl_mach = _table(["Kod", "Tezgah", "Saat ücreti", "TL/saat", "Hazırlık dk", "Bağlama dk",
+        self.tbl_mat = _table(["Kod", "Malzeme", "Fiyat (Girilen)", "TL/kg", "Yoğunluk", "İşlenebilirlik", ""], stretch_col=1)
+        self.tbl_mach = _table(["Kod", "Tezgah", "Saat Ücreti (Girilen)", "TL/saat", "Hazırlık dk", "Bağlama dk",
                                 "Atölye Kats.", ""], stretch_col=1)
         self.tbl_extra = _table(["Kod", "Ek Gider", "Tutar", ""], stretch_col=1)
         self.tbl_params = _table(["Parametre", "Değer", ""], stretch_col=0)
@@ -187,8 +200,8 @@ class PricesPanel(_Panel):
         pb = self.settings.prices
         m = pb.materials.get(code) or Material("", "", 7.85, 0, "TL/kg", 1.0)
         d = FieldDialog("Malzeme", [("code", "Kod", m.code, "text"), ("name", "Ad", m.name, "text"),
-                                    ("price", "Fiyat", m.price, "float"),
-                                    ("unit", "Birim", m.unit, ("choice", ["TL/kg", "USD/kg", "EUR/kg"])),
+                                    ("price", "Fiyat (1 kg)", m.price, "float"),
+                                    ("cur", "Fiyatın Para Birimi", _cur(m.unit), ("choice", CURS)),
                                     ("density", "Yoğunluk (g/cm³)", m.density, "float"),
                                     ("machinability", "İşlenebilirlik (1,0 = otomat çeliği)", m.machinability,
                                      "float")], self)
@@ -199,7 +212,7 @@ class PricesPanel(_Panel):
                 return
             if code and new != code:
                 pb.materials.pop(code, None)
-            pb.materials[new] = Material(new, v["name"] or new, v["density"], v["price"], v["unit"],
+            pb.materials[new] = Material(new, v["name"] or new, v["density"], v["price"], f"{v['cur']}/kg",
                                          v["machinability"])
             self.win.prices_changed()
 
@@ -210,8 +223,8 @@ class PricesPanel(_Panel):
         pb = self.settings.prices
         m = pb.machines.get(code) or Machine("", "", 0, "TL/saat", 45, 3, 1.0)
         d = FieldDialog("Tezgah", [("code", "Kod", m.code, "text"), ("name", "Ad", m.name, "text"),
-                                   ("rate", "Saat ücreti", m.rate, "float"),
-                                   ("unit", "Birim", m.unit, ("choice", ["TL/saat", "USD/saat", "EUR/saat"])),
+                                   ("rate", "Saat Ücreti", m.rate, "float"),
+                                   ("cur", "Ücretin Para Birimi", _cur(m.unit), ("choice", CURS)),
                                    ("setup_min", "Hazırlık (dk, bağlama başına, iş başı)", m.setup_min, "float"),
                                    ("clamp_min", "Bağlama/sökme (dk, parça başı)", m.clamp_min, "float"),
                                    ("factor", "Atölye katsayısı (süre çarpanı)", m.factor, "float")], self)
@@ -225,7 +238,7 @@ class PricesPanel(_Panel):
             if new not in MACHINE_NAMES:
                 QMessageBox.information(self, "Bilgi", "Yeni tezgah kodu kaydedildi. Rota hesabında yalnız "
                                         "TORNA, CYTORNA, DIK, FREZE ve BESEKSEN kodları kullanılır.")
-            pb.machines[new] = Machine(new, v["name"] or new, v["rate"], v["unit"], v["setup_min"], v["clamp_min"],
+            pb.machines[new] = Machine(new, v["name"] or new, v["rate"], f"{v['cur']}/saat", v["setup_min"], v["clamp_min"],
                                        v["factor"] or 1.0)
             self.win.prices_changed()
 
@@ -237,8 +250,9 @@ class PricesPanel(_Panel):
         e = pb.extras.get(code) or Extra("", "", 0, "TL/adet")
         d = FieldDialog("Ek gider", [("code", "Kod", e.code, "text"), ("name", "Ad", e.name, "text"),
                                      ("amount", "Tutar", e.amount, "float"),
-                                     ("unit", "Birim", e.unit, ("choice", ["TL/adet", "TL/kg", "TL/dm2", "USD/adet",
-                                                                           "EUR/adet"]))], self)
+                                     ("cur", "Para Birimi", _cur(e.unit), ("choice", CURS)),
+                                     ("basis", "Hesap Esası", _basis(e.unit), ("choice", ["adet", "kg", "dm2"]))],
+                        self)
         if d.exec():
             v = d.values()
             new = v["code"].upper() or code
@@ -246,7 +260,7 @@ class PricesPanel(_Panel):
                 return
             if code and new != code:
                 pb.extras.pop(code, None)
-            pb.extras[new] = Extra(new, v["name"] or new, v["amount"], v["unit"])
+            pb.extras[new] = Extra(new, v["name"] or new, v["amount"], f"{v['cur']}/{v['basis']}")
             self.win.prices_changed()
 
     def add_extra(self):

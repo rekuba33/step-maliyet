@@ -39,7 +39,9 @@ class FieldDialog(QDialog):
             elif isinstance(kind, tuple) and kind[0] == "choice":
                 w = QComboBox()
                 w.addItems(kind[1])
-                w.setEditable(True)
+                w.setEditable(False)   # listeden seçilir
+                if str(value) not in kind[1]:
+                    w.addItem(str(value))
                 w.setCurrentText(str(value))
             else:
                 raise ValueError(kind)

@@ -28,13 +28,15 @@ Her sekmenin sağ altındaki **Rapor Oluştur** düğmesi seçili rotanın rapor
 
 ### Para birimi
 
-Hesaplar TL ile yapılır; *Ayarlar → Para Birimi* ile tüm tutarlar Euro veya Dolar olarak gösterilir (kurlar Maliyetler penceresinde).
+Hesaplar TL ile yapılır; tutarlar varsayılan olarak **Dolar** gösterilir, *Ayarlar → Para Birimi* ile TL veya Euro seçilebilir (kurlar Maliyetler penceresinde). Malzeme, tezgah ve ek gider fiyatlarını girerken her satırın **para birimini** (USD / EUR / TL) ayrıca seçebilirsiniz; örneğin alüminyumun kg fiyatını dolar olarak yazın, program kurdan çevirir.
+
+Yerleşik fiyatlar 17.12.2026 piyasa araştırmasıdır (kaynaklar örnek TXT dosyasının başında). Kendi tedarikçi fiyatlarınızla güncelleyin.
 
 ## Bir parçanın maliyeti
 
 1. **STEP Aç** (Ctrl+O) ya da dosyayı pencereye sürükleyin.
-2. **Malzeme** seçin. Malzeme her parça için hazır listeden elle seçilir; seçilmeden maliyet hesaplanmaz.
-3. **Adet** ve gerekiyorsa **Ek İşlemler**i (Eloksal, Galvaniz, Isıl İşlem, Alodin Kaplama, Pasivasyon) seçin.
+2. **Malzeme**: STEP açılınca varsayılan olarak Alüminyum 6061 seçilir ve işlem ağacı hemen gelir; farklıysa listeden değiştirin.
+3. **Adet** ve gerekiyorsa **Ek İşlemler**i (Eloksal Kaplama, Galvaniz, Isıl İşlem, Alodin Kaplama, Pasivasyon) seçin.
 4. **Hesap Modu**:
    - *Manuel / TXT Değerleri*: Maliyetler penceresindeki değerler aynen kullanılır.
    - *Optimize*: Kalibrasyon penceresine girilen bilinen parçalardan öğrenilen tezgah katsayıları uygulanır.
@@ -78,7 +80,8 @@ Tasarımda keskin bırakılmış iç köşeler, parmak frezenin bırakacağı **
 
 Bir köşenin gerçekten keskin kalması gerekiyorsa:
 - **Keskin Köşeler** sekmesinde *Keskin Kalsın* kutusunu işaretleyin, ya da
-- 3B ekranın altındaki **Keskin Köşe Seç** kutusunu açın; 3B altında ne yapmanız gerektiği sarı kutuda yazar. Köşeye tıklayın (yeşile döner).
+- 3B ekranın altındaki **Keskin Köşe Seç** düğmesine basın; 3B ekranın sağ üstünde yeşil **✓** düğmesi belirir, ne yapmanız gerektiği sarı kutuda yazar. Köşelere tıklayın (yeşile döner). Bitince **✓** düğmesine basın.
+- Yanlış ya da fazla seçtiyseniz **Keskin Köşe Seç**'e tekrar basın, seçili köşeye tekrar tıklayın: seçim kalkar (elle eklenen köşe tamamen silinir). Sonra yine **✓** ile bitirin.
 - Program bir iç köşeyi tanımadıysa (listede yoksa) **Keskin Köşe Seç** açıkken o iç köşenin kenarına tıklayın ya da Keskin Köşeler sekmesindeki **Köşe Ekle** düğmesini kullanın: köşe "Elle Eklendi" olarak listeye girer ve keskin kalacak sayılır. Yalnız içe doğru birleşen kenarlar kabul edilir.
 
 İşaretli her köşe için *Keskin iç köşe (erozyon)* ek gideri eklenir.

@@ -20,10 +20,19 @@ from .dialogs import ThreadDialog
 from .viewer import Viewer
 
 TASK_CORNER = "Parça üzerinde keskin kalmasını istediğiniz köşelere tıklayın (maliyeti artırır). Program köşeyi " \
-              "tanımadıysa o iç köşenin kenarına tıklayın, köşe eklenir. Bitirmek için Keskin Köşe Seç kutusunu kapatın."
+              "tanımadıysa o iç köşenin kenarına tıklayın, köşe eklenir. Seçili bir köşeye tekrar tıklarsanız seçim kalkar. " \
+              "Bitirince 3B ekranın sağ üstündeki ✓ düğmesine basın."
 TASK_HOLE = "Diş tanımlamak istediğiniz deliğin iç yüzeyine tıklayın. Bitirmek için Dişli Delik Ekle düğmesine " \
             "tekrar basın."
 PROJECT_EXT = "smaliyet"
+DEFAULT_MATERIAL = "AL6061"
+
+
+class _OnButton(QPushButton):
+    """Tıklayınca yalnız açılan basılı düğme; kapatma başka yerden (✓) yapılır."""
+
+    def nextCheckState(self):  # noqa: N802
+        self.setChecked(True)
 
 
 class PartPage(QWidget):
@@ -48,6 +57,7 @@ class PartPage(QWidget):
         self.viewer.holeClicked.connect(self.edit_hole)
         self.viewer.faceClicked.connect(self.on_face_for_hole)
         self.viewer.edgeClicked.connect(self.on_edge_for_corner)
+        self.viewer.doneClicked.connect(lambda: self.cb_pick.setChecked(False))
         self.viewer.tree.stateClicked.connect(self.on_tree_state)
         self.viewer.tree.processClicked.connect(self.on_tree_process)
         lv.addWidget(self.viewer, 1)
@@ -61,12 +71,17 @@ class PartPage(QWidget):
         self.cb_stock = QCheckBox("Ham Parçayı Göster")
         self.cb_stock.setChecked(True)
         self.cb_stock.toggled.connect(self.viewer.toggle_stock)
-        self.cb_pick = QCheckBox("Keskin Köşe Seç")
+        # düğme: basınca seçim başlar, 3B'deki ✓ ile biter (tekrar basmak seçimi kapatmaz)
+        self.cb_pick = _OnButton("Keskin Köşe Seç")
+        self.cb_pick.setCheckable(True)
+        self.cb_pick.setToolTip("Keskin kalacak iç köşeleri 3B'de seçin; bitince sağ üstteki ✓ düğmesine basın.")
+        self.cb_pick.setStyleSheet("QPushButton { padding:3px 12px; } QPushButton:checked { background:#1f9d55; "
+                                   "color:white; font-weight:bold; border:1px solid #17804a; border-radius:3px; }")
         self.cb_pick.toggled.connect(self.set_corner_mode)
         self.cb_labels = QCheckBox("Diş Etiketleri")
         self.cb_labels.setChecked(True)
         self.cb_labels.toggled.connect(self.viewer.set_labels)
-        for w in (self.cb_stock, self.cb_pick, self.cb_labels):
+        for w in (self.cb_pick, self.cb_stock, self.cb_labels):
             vb.addWidget(w)
         vb.addStretch(1)
         legend = QLabel("<span style='color:#dc3232'>■</span> Radyuslu Kabul  "
@@ -157,7 +172,11 @@ class PartPage(QWidget):
             self.btn_add_hole.setChecked(False)
             self._show_final()
         self.viewer.set_pick_mode(on)
+        self.viewer.show_done(on)
         self._update_task()
+        if not on and self.part is not None:
+            n = sum(1 for c in self.part.rec.corners if c.keep_sharp)
+            self.status(f"Köşe seçimi bitti: {n} keskin köşe.", 5000)
 
     def _update_task(self):
         msg = TASK_CORNER if self.cb_pick.isChecked() else TASK_HOLE if self.btn_add_hole.isChecked() else ""
@@ -552,9 +571,10 @@ class PartPage(QWidget):
         self.route_name = None
         self.viewer.tree.selected = -1
         if body is None:
-            # her yeni parça için malzeme elle seçilir
+            # yeni parçada varsayılan malzeme Al 6061; işlem ağacı hemen gelir, kullanıcı değiştirebilir
             self.cmb_mat.blockSignals(True)
-            self.cmb_mat.setCurrentIndex(0)
+            i = self.cmb_mat.findData(DEFAULT_MATERIAL)
+            self.cmb_mat.setCurrentIndex(i if i >= 0 else min(1, self.cmb_mat.count() - 1))
             self.cmb_mat.blockSignals(False)
         if not self.cmb_mat.currentData():
             self.status("Malzeme seçin: maliyet malzeme seçilince hesaplanır.")
@@ -621,7 +641,7 @@ class PartPage(QWidget):
             self.tbl_routes.setRowCount(0)
             self.tbl_break.setRowCount(0)
             self.tbl_qty.setRowCount(0)
-            self.lbl_summary.setText("<b>Malzeme seçin.</b> Her parça için malzeme hazır listeden elle seçilir.")
+            self.lbl_summary.setText("<b>Malzeme seçin.</b> Maliyet ve işlem ağacı malzeme seçilince hesaplanır.")
             self.evaluation = None
             self.viewer.tree.set_stages([], {})
             self.btn_report.setEnabled(False)
@@ -783,6 +803,14 @@ class PartPage(QWidget):
         if not self.part:
             return
         for i, c in enumerate(self.part.rec.corners):
+            if c.id == cid and c.user_added:
+                # elle eklenen köşeye tekrar tıklamak onu tamamen kaldırır
+                self.part.rec.corners.pop(i)
+                self.viewer.remove_corner(cid)
+                self.fill_corners()
+                self.recalc()
+                self.status(f"Köşe {cid} kaldırıldı.", 4000)
+                break
             if c.id == cid:
                 c.keep_sharp = not c.keep_sharp
                 self.viewer.update_corner(c)

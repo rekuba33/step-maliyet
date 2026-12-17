@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .prices import PriceBook, default_pricebook
 
+SETTINGS_VERSION = 2
 MODE_MANUAL = "manuel"      # manuel girilen / txt'den okunan fiyat ve katsayılar
 MODE_OPTIMIZED = "optimize"  # kalibrasyon örneklerinden öğrenilen katsayılar
 
@@ -46,14 +47,14 @@ class Settings:
     mode: str = MODE_MANUAL
     samples: list[dict] = field(default_factory=list)   # kalibrasyon örnekleri
     last_material: str = ""
-    currency: str = "TL"        # gösterim para birimi: TL, EUR, USD
+    currency: str = "USD"       # gösterim para birimi: TL, EUR, USD (varsayılan dolar)
     report_format: str = "pdf"  # rapor düğmesinin çıktısı: pdf veya xlsx
 
     def __post_init__(self):
         migrate(self)
 
     def to_dict(self) -> dict:
-        return {"version": 1, "prices": self.prices.to_dict(), "params": asdict(self.params),
+        return {"version": SETTINGS_VERSION, "prices": self.prices.to_dict(), "params": asdict(self.params),
                 "mode": self.mode, "samples": self.samples, "last_material": self.last_material,
                 "currency": self.currency, "report_format": self.report_format}
 
@@ -68,10 +69,35 @@ class Settings:
         s.mode = d.get("mode", MODE_MANUAL)
         s.samples = list(d.get("samples", []))
         s.last_material = d.get("last_material", "")
-        s.currency = d.get("currency", "TL")
+        s.currency = d.get("currency", "USD")
+        if d.get("version", 1) < 2:
+            s.currency = "USD"   # 0.3: varsayılan gösterim para birimi dolar
+            _update_old_defaults(s.prices)
         s.report_format = d.get("report_format", "pdf")
         migrate(s)
         return s
+
+
+# 0.2'deki yerleşik örnek değerler: kullanıcı değiştirmediyse 17.12.2026 araştırma değerleriyle değişir
+_OLD = {"usd": 35.0, "eur": 37.0,
+        "materials": {"C45": 1.10, "S235": 0.90, "42CRMO4": 1.60, "OTOMAT": 1.20, "AISI304": 3.80, "AISI316": 4.60,
+                      "AL6061": 4.20, "AL7075": 7.50, "AL5083": 4.00, "CUZN39": 8.00},
+        "machines": {"TORNA": 900, "CYTORNA": 1400, "DIK": 1100, "FREZE": 700, "BESEKSEN": 2500},
+        "extras": {"KESKIN_KOSE": 350, "CAPAK": 15, "ELOKSAL": 40, "GALVANIZ": 25, "ISIL": 30, "ALODIN": 30,
+                   "PASIVASYON": 20}}
+
+
+def _update_old_defaults(pb: PriceBook):
+    new = default_pricebook()
+    for key in ("usd", "eur"):
+        if abs(getattr(pb, key) - _OLD[key]) < 1e-9:
+            setattr(pb, key, getattr(new, key))
+    for group, attr in (("materials", "price"), ("machines", "rate"), ("extras", "amount")):
+        cur, ref = getattr(pb, group), getattr(new, group)
+        for code, old in _OLD[group].items():
+            x = cur.get(code)
+            if x is not None and code in ref and abs(getattr(x, attr) - old) < 1e-9:
+                setattr(x, attr, getattr(ref[code], attr))
 
 
 def migrate(s: "Settings"):
@@ -82,6 +108,9 @@ def migrate(s: "Settings"):
     m = pb.machines.get("DIK")
     if m and m.name == "Dik İşleme Merkezi":
         m.name = "Dik İşleme"
+    e = pb.extras.get("ELOKSAL")
+    if e and e.name.strip().lower() == "eloksal":
+        e.name = "Eloksal Kaplama"
     e = pb.extras.get("ISIL")
     if e and e.name.lower().startswith("islah"):
         e.name = "Isıl İşlem"

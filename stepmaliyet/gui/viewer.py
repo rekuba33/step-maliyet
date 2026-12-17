@@ -17,7 +17,7 @@ import time
 
 import numpy as np
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel, QToolButton, QVBoxLayout, QWidget
 
 try:
     from OCP.AIS import AIS_ColoredShape, AIS_DisplayMode, AIS_InteractiveContext, AIS_Shape, AIS_TextLabel
@@ -56,6 +56,7 @@ class _OccWidget(QWidget):
     leftClicked = Signal(int, int)       # piksel (cihaz)
 
     def __init__(self, parent=None):
+        self._initialized = False   # setAttribute erken paintEvent tetikleyebilir
         super().__init__(parent)
         self.setAttribute(Qt.WA_NativeWindow)
         self.setAttribute(Qt.WA_PaintOnScreen)
@@ -252,6 +253,7 @@ class Viewer(QWidget):
     holeClicked = Signal(int)
     faceClicked = Signal(int)   # dişli delik ekleme modunda tıklanan yüz
     edgeClicked = Signal(int)   # köşe seçme modunda tanınmamış kenar
+    doneClicked = Signal()      # sağ üstteki onay (✓) düğmesi
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -271,6 +273,17 @@ class Viewer(QWidget):
         self.tree = TreeOverlay(self)
         self.tree.maskChanged.connect(self.repaint_3d)
         self.tree.raise_()
+        self.btn_done = QToolButton(self)
+        self.btn_done.setText("✓")
+        self.btn_done.setToolTip("Seçimi Bitir")
+        self.btn_done.setCursor(Qt.PointingHandCursor)
+        self.btn_done.setFixedSize(48, 48)
+        self.btn_done.setStyleSheet(
+            "QToolButton { background:#1f9d55; color:white; font-size:26px; font-weight:bold; "
+            "border:2px solid #ffffff; border-radius:24px; }"
+            "QToolButton:hover { background:#17804a; }")
+        self.btn_done.clicked.connect(self.doneClicked)
+        self.btn_done.hide()
         self.analysis = None
         self.pick_corners = False
         self.add_hole_mode = False
@@ -293,6 +306,15 @@ class Viewer(QWidget):
         super().resizeEvent(e)
         self.tree.setGeometry(0, 0, 214, self.height())
         self.tree.raise_()
+        self._place_done()
+
+    def _place_done(self):
+        self.btn_done.move(self.width() - self.btn_done.width() - 14, 14)
+        self.btn_done.raise_()
+
+    def show_done(self, on: bool):
+        self._place_done()
+        self.btn_done.setVisible(on)
 
     @property
     def ok(self) -> bool:
@@ -480,6 +502,11 @@ class Viewer(QWidget):
         self.corner_objs[c.id] = o
         self._activation()
         self.ctx.UpdateCurrentViewer()
+
+    def remove_corner(self, cid: int):
+        o = self.corner_objs.pop(cid, None)
+        if o is not None and self.ok:
+            self.ctx.Remove(o, True)
 
     def update_corner(self, c):
         if not self.ok:
