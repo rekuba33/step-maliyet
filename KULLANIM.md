@@ -25,12 +25,12 @@ STEP dosyasından hammadde, CNC işlem listesi, tezgah süreleri ve birim maliye
 | Hareket | Yapılış |
 |---|---|
 | Kaydır (öteleme) | Orta tuş basılı sürükle |
-| Döndür | Orta tuş basılıyken sol (veya sağ) tuşa da bas, ikisi basılı sürükle |
-| Yakınlaştır | Orta tuş basılıyken sol (veya sağ) tuşa bir kez tıkla bırak, orta tuş basılı yukarı sürükle = yakınlaş, aşağı = uzaklaş |
+| Döndür | Orta tuş basılıyken sağ tuşa da bas, ikisi basılı sürükle |
+| Yakınlaştır | Orta tuş basılıyken sağ tuşa bir kez tıkla bırak, orta tuş basılı yukarı sürükle = yakınlaş, aşağı = uzaklaş |
 | Merkeze al | Orta tuşa tıkla (sürüklemeden) |
 | Seçim | Sol tık (deliğe tıklayınca diş penceresi açılır) |
 
-Ek olarak fare tekerleği imlecin olduğu noktaya yakınlaştırır (CATIA'da tekerlek yoktur; istenirse kapatılabilir).
+Fare tekerleği 3B görüntüde bir şey yapmaz (CATIA'daki gibi); yalnız işlem ağacını kaydırır.
 
 Renkler: mavi saydam kutu ham parça, sarı yüzeyler delik, **mor** yüzeyler dişli delik, kırmızı çizgiler radyuslu kabul edilen köşe, yeşil çizgiler keskin kalacak köşe.
 

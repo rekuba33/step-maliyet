@@ -120,8 +120,8 @@ class MainWindow(QMainWindow):
         vb2.addWidget(legend)
         vb2.addStretch(1)
         lv.addLayout(vb2)
-        hint = QLabel("Orta tuş: kaydır · orta + sol/sağ basılı: döndür · orta basılıyken sol/sağ tıkla ve "
-                      "sürükle: yakınlaştır · orta tık: merkeze al · sol tık deliğe: diş düzenle")
+        hint = QLabel("Orta tuş: kaydır · orta + sağ basılı: döndür · orta basılıyken sağ tıkla bırak ve "
+                      "orta ile sürükle: yakınlaştır · orta tık: merkeze al · sol tık deliğe: diş düzenle")
         hint.setStyleSheet("color:#667; font-size:11px")
         hint.setWordWrap(True)
         lv.addWidget(hint)

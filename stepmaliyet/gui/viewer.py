@@ -1,12 +1,12 @@
 """OpenCascade 3B görüntüleyici (PySide6), CATIA V5 fare düzeni.
 
   Orta tuş sürükle ................ kaydır (pan)
-  Orta tuş basılı + sol/sağ basılı  döndür (ekran merkezi etrafında)
-  Orta tuş basılı + sol/sağ tıkla
+  Orta tuş basılı + sağ basılı       döndür (ekran merkezi etrafında)
+  Orta tuş basılı + sağ tıkla
      bırak, orta tuşla yukarı/aşağı  yakınlaştır / uzaklaştır
   Orta tuş tıklama ................ tıklanan noktayı ekran merkezine al
   Sol tık ........................ seçim (delik / keskin köşe)
-  Tekerlek ....................... imleç noktasına yakınlaştır (ek kolaylık)
+  Tekerlek ....................... 3B'de kullanılmaz (CATIA gibi); işlem ağacını kaydırır
 """
 from __future__ import annotations
 
@@ -152,10 +152,7 @@ class _OccWidget(QWidget):
         return int(p.x() * r), int(p.y() * r)
 
     def wheelEvent(self, e):  # noqa: N802
-        x, y = self._xy(e)
-        step = 30 if e.angleDelta().y() > 0 else -30
-        self.view.StartZoomAtPoint(x, y)
-        self.view.ZoomAtPoint(x, y, x + step, y + step)
+        e.accept()   # CATIA düzeni: tekerlekle yakınlaştırma yok
 
     def _start_pan(self, x, y):
         self._mode = "pan"
@@ -184,17 +181,17 @@ class _OccWidget(QWidget):
             self._mid = True
             self._mid_start = (x, y)
             self._mid_moved = False
-            if e.buttons() & (Qt.LeftButton | Qt.RightButton):
+            if e.buttons() & Qt.RightButton:
                 self._start_rotate(x, y)
             else:
                 self._start_pan(x, y)
         elif b in (Qt.LeftButton, Qt.RightButton):
-            if self._mid:
+            if self._mid and b == Qt.RightButton:
                 self._combo_start = (x, y)
                 self._combo_moved = False
                 self._combo_t = time.monotonic()
                 self._start_rotate(x, y)
-            elif b == Qt.LeftButton:
+            elif b == Qt.LeftButton and not self._mid:
                 self._left_start = (x, y)
 
     def mouseMoveEvent(self, e):  # noqa: N802
@@ -231,7 +228,7 @@ class _OccWidget(QWidget):
             self._mode = None
             self._combo_start = None
             self.unsetCursor()
-        elif b in (Qt.LeftButton, Qt.RightButton) and self._mid:
+        elif b == Qt.RightButton and self._mid:
             quick = time.monotonic() - self._combo_t < 0.6
             if self._mode == "rotate" and not self._combo_moved and quick:
                 self._start_zoom(x, y)             # orta basılıyken tık-bırak: zoom modu
