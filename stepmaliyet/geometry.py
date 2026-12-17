@@ -85,6 +85,12 @@ class FaceInfo:
     span: float | None = None               # silindir açısal genişlik (rad)
     vrange: tuple[float, float] | None = None   # eksen boyunca kapsam (eksen noktasına göre)
     center: np.ndarray | None = None        # yüz ağırlık merkezi
+    perimeter: float = 0.0
+
+    @property
+    def width(self) -> float:
+        """Şerit genişliği tahmini (pah tespiti için)."""
+        return 2 * self.area / self.perimeter if self.perimeter > 0 else 1e9
 
 
 @dataclass
@@ -147,7 +153,15 @@ def _face_info(idx: int, face) -> FaceInfo:
     gp = GProp_GProps()
     BRepGProp.SurfaceProperties_s(face, gp)
     center = _v(gp.CentreOfMass())
-    fi = FaceInfo(index=idx, stype="other", area=a, center=center)
+    per = 0.0
+    ex = TopExp_Explorer(face, TopAbs_EDGE)
+    while ex.More():
+        try:
+            per += GCPnts_AbscissaPoint.Length_s(BRepAdaptor_Curve(TopoDS.Edge_s(ex.Current())))
+        except Exception:  # noqa: BLE001
+            pass
+        ex.Next()
+    fi = FaceInfo(index=idx, stype="other", area=a, center=center, perimeter=per)
     if t == ST.GeomAbs_Plane:
         fi.stype = "plane"
         fi.normal = n

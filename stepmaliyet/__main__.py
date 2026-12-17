@@ -2,7 +2,39 @@
 import sys
 
 
+def selftest(out_path: str) -> int:
+    """Paket testi: örnek parçaları arayüzsüz analiz eder, sonucu dosyaya yazar."""
+    import os
+    import tempfile
+    from importlib import resources
+    os.environ.setdefault("STEPMALIYET_CONFIG_DIR", tempfile.mkdtemp())
+    from . import report
+    from .analysis import analyse_file
+    from .settings import Settings
+    lines, ok = [], True
+    S = Settings()
+    base = resources.files("stepmaliyet.data.ornekler")
+    for name, mat in (("ornek_cepli_blok.step", "AL6061"), ("ornek_mil.step", "C45"),
+                      ("nist_ctc_01_asme1_ap242-e1.stp", "AL6061"), ("nist_ftc_10_asme1_ap242-e2.stp", "C45")):
+        try:
+            pa = analyse_file(str(base.joinpath(name)), S)
+            ev = pa.evaluate(S, mat, 10)
+            ctx = report.ReportContext(pa, ev, S, mat, 10)
+            report.write_pdf(ctx, os.path.join(tempfile.gettempdir(), "selftest.pdf"))
+            report.write_xlsx(ctx, os.path.join(tempfile.gettempdir(), "selftest.xlsx"))
+            lines.append(f"OK {name}: {pa.rec.part_class} {ev.best.route.name} {ev.best.unit_cost:.2f} TL")
+        except Exception as exc:  # noqa: BLE001
+            ok = False
+            lines.append(f"HATA {name}: {exc!r}")
+    lines.append("SONUC: " + ("BASARILI" if ok else "BASARISIZ"))
+    with open(out_path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    return 0 if ok else 1
+
+
 def main():
+    if len(sys.argv) > 2 and sys.argv[1] == "--selftest":
+        return selftest(sys.argv[2])
     if len(sys.argv) > 1 and sys.argv[1] == "cli":
         from .cli import main as cli_main
         sys.argv.pop(1)

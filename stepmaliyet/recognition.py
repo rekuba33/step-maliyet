@@ -15,6 +15,7 @@ TAP_DRILLS = [
     (17.5, "M20", 2.5), (21.0, "M24", 3.0),
 ]
 PAR_TOL = 1e-3  # paralellik toleransı
+CHAMFER_WIDTH = 5.0  # bu genişlikten dar eğik düzlemler pah sayılır (mm)
 
 
 def _unit(v):
@@ -98,6 +99,7 @@ class Recognition:
     angled_dirs: list[np.ndarray]         # ana eksenlere paralel olmayan erişim yönleri
     side_dirs: list[np.ndarray]           # yan bağlama gerektiren yönler (prizmatik)
     freeform_area: float
+    chamfer_length: float = 0.0           # pah/eğik kenar toplam uzunluğu (mm)
     turn_area: float = 0.0                # dönel parçada torna yüzey alanı
     offaxis_area: float = 0.0             # dönel parçada frezelenecek yüzey alanı
     envelope_volume: float = 0.0          # dönel zarf hacmi
@@ -281,9 +283,18 @@ def recognise(G: Geometry, prices, params) -> Recognition:
 
     def add_dir(lst, d):
         for x in lst:
-            if np.dot(x, d) > 1 - 1e-3:
+            if np.dot(x, d) > math.cos(math.radians(2)):
                 return
         lst.append(_unit(d))
+
+    chamfer_len = 0.0
+    chamfer_faces = set()
+    for f in G.faces:
+        # dar eğik düzlemler pah kabul edilir (pah frezesiyle üstten kırılır)
+        if f.stype == "plane" and f.normal is not None and f.width < max(CHAMFER_WIDTH, 0.01 * float(extents.max())) \
+                and not any(parallel(f.normal, frame[i], 2e-3) for i in range(3)):
+            chamfer_faces.add(f.index)
+            chamfer_len += f.perimeter / 2
 
     def is_principal(d):
         return any(parallel(d, frame[i], 2e-3) for i in range(3))
@@ -297,7 +308,7 @@ def recognise(G: Geometry, prices, params) -> Recognition:
             elif not any(f.index in h.faces for h in holes):
                 offaxis_area += f.area
                 if f.stype == "plane" and f.normal is not None and not is_principal(f.normal) \
-                        and not perpendicular(f.normal, axis):
+                        and f.index not in chamfer_faces and not perpendicular(f.normal, axis):
                     add_dir(angled, f.normal)
         for h in holes:
             if not h.coaxial and h.access and not parallel(h.axis, axis) and not perpendicular(h.axis, axis):
@@ -305,7 +316,9 @@ def recognise(G: Geometry, prices, params) -> Recognition:
     else:
         Z = frame[2]
         for f in G.faces:
-            if f.stype == "plane" and f.normal is not None and not is_principal(f.normal):
+            # Z'ye dik duvarlar (açılı da olsa) üstten konturla işlenir
+            if f.stype == "plane" and f.normal is not None and not is_principal(f.normal) \
+                    and f.index not in chamfer_faces and not perpendicular(f.normal, Z, 2e-3):
                 add_dir(angled, f.normal)
         for h in holes:
             if not h.access:
@@ -324,6 +337,7 @@ def recognise(G: Geometry, prices, params) -> Recognition:
     return Recognition(part_class=part_class, axis=axis, axis_origin=origin, rot_share=rot_share,
                        frame=frame, extents=extents, stock=stock, holes=holes, corners=corners,
                        angled_dirs=angled, side_dirs=side, freeform_area=freeform_area,
+                       chamfer_length=chamfer_len,
                        turn_area=turn_area, offaxis_area=offaxis_area, envelope_volume=env,
                        min_fillet=min_fillet, stock_center=stock_center, warnings=warnings)
 

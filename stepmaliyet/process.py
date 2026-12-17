@@ -241,6 +241,9 @@ def _routes_prismatic(G, R, m, params) -> list[Route]:
             Operation(machine, 1, "İnce kontur / yüzey", f"{finish_area / 100:.1f} cm²",
                       finish_area / 100 / (c["finish_a"] * math.sqrt(m)) * (1 + rapid)),
         ]
+        if R.chamfer_length > 0:
+            ops.append(Operation(machine, 1, "Pah kırma", f"{R.chamfer_length:.0f} mm kenar",
+                                 R.chamfer_length / (600 * math.sqrt(m)) * (1 + rapid)))
         if R.freeform_area > 0:
             ops.append(Operation(machine, 1, "3B yüzey bitirme", f"{R.freeform_area / 100:.1f} cm² serbest form",
                                  R.freeform_area / 100 / (c["free_a"] * math.sqrt(m)) * (1 + rapid)))

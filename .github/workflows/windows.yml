@@ -1,0 +1,57 @@
+name: Windows paketi
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Bağımlılıklar
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller pytest
+
+      - name: Testler
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: pytest -q
+
+      - name: Paketle
+        run: pyinstaller packaging/stepmaliyet.spec --noconfirm
+
+      - name: Paket testi (exe içinden örnek parçalar)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist\StepMaliyet\StepMaliyet.exe" -ArgumentList "--selftest","$PWD\selftest.txt" -Wait -PassThru
+          Get-Content selftest.txt
+          if ($p.ExitCode -ne 0) { throw "selftest başarısız: $($p.ExitCode)" }
+
+      - name: Zip
+        shell: pwsh
+        run: |
+          Copy-Item stepmaliyet\data\fiyatlar_ornek.txt dist\StepMaliyet\
+          Copy-Item KULLANIM.md dist\StepMaliyet\
+          Compress-Archive -Path dist\StepMaliyet -DestinationPath StepMaliyet-windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StepMaliyet-windows
+          path: StepMaliyet-windows.zip
+          retention-days: 30
+
+      - name: Sürüm yayınla
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: StepMaliyet-windows.zip

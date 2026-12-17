@@ -1,0 +1,157 @@
+import os
+from importlib import resources
+
+import pytest
+
+from stepmaliyet import calibration, prices, settings as setmod
+from stepmaliyet.analysis import analyse_file
+
+SAMPLES = resources.files("stepmaliyet.data.ornekler")
+
+
+def sample(name):
+    return str(SAMPLES.joinpath(name))
+
+
+@pytest.fixture(autouse=True)
+def cfg(tmp_path, monkeypatch):
+    monkeypatch.setenv("STEPMALIYET_CONFIG_DIR", str(tmp_path))
+
+
+@pytest.fixture(scope="module")
+def S():
+    return setmod.Settings()
+
+
+@pytest.fixture(scope="module")
+def block(S):
+    return analyse_file(sample("ornek_cepli_blok.step"), S)
+
+
+@pytest.fixture(scope="module")
+def shaft(S):
+    return analyse_file(sample("ornek_mil.step"), S)
+
+
+# ---------------------------------------------------------------- fiyat dosyası
+def test_sample_txt_parses_cleanly():
+    pb = prices.parse_text(prices.sample_text())
+    assert "C45" in pb.materials and "DIK" in pb.machines and "KESKIN_KOSE" in pb.extras
+    assert pb.material_tl_per_kg("C45") == pytest.approx(1.10 * pb.usd)
+    assert 20 in pb.bars and 25 in pb.plates
+
+
+def test_txt_roundtrip():
+    pb = prices.default_pricebook()
+    pb.machines["DIK"].rate = 1234.5
+    pb2 = prices.parse_text(prices.to_text(pb))
+    assert pb2.machines["DIK"].rate == pytest.approx(1234.5)
+    assert set(pb2.materials) == set(pb.materials)
+
+
+def test_partial_txt_updates_only_given_rows(tmp_path):
+    base = prices.default_pricebook()
+    f = tmp_path / "f.txt"
+    f.write_text("[TEZGAH]\nTORNA ; CNC Torna ; 1.250,50 ; TL/saat\nbozuk satır\n[GENEL]\nUSD_KUR = 40\n",
+                 encoding="utf-8")
+    pb, warnings = prices.parse_file(f, base=base)
+    assert pb.machines["TORNA"].rate == pytest.approx(1250.5)
+    assert pb.machines["TORNA"].setup_min == base.machines["TORNA"].setup_min   # korunur
+    assert pb.usd == 40 and pb.materials.keys() == base.materials.keys()
+    assert len(warnings) == 1
+
+
+def test_settings_save_and_load():
+    s = setmod.Settings()
+    s.prices.materials["C45"].price = 9.99
+    s.mode = setmod.MODE_OPTIMIZED
+    setmod.save(s)
+    s2 = setmod.load()
+    assert s2.prices.materials["C45"].price == 9.99 and s2.mode == setmod.MODE_OPTIMIZED
+    setmod.save_samples([{"name": "x"}])
+    assert setmod.load().samples == [{"name": "x"}]
+    assert setmod.load().prices.materials["C45"].price == 9.99
+
+
+# ---------------------------------------------------------------- tanıma
+def test_block_recognition(block):
+    R = block.rec
+    assert R.part_class == "prizmatik"
+    assert [round(x) for x in R.extents] == [100, 60, 20]
+    assert len(R.holes) == 1 and R.holes[0].thread == "M8" and R.holes[0].through
+    assert len(R.corners) == 4            # cebin 4 dik köşesi (taban kenarları değil)
+    assert all(abs(c.length - 8) < 1e-6 for c in R.corners)
+
+
+def test_shaft_recognition(shaft):
+    R = shaft.rec
+    assert R.part_class == "donel"
+    assert R.stock.kind == "cubuk" and R.stock.dims[0] == 45
+    coax = [h for h in R.holes if h.coaxial]
+    cross = [h for h in R.holes if not h.coaxial]
+    assert len(coax) == 1 and coax[0].thread == "M10" and not coax[0].through
+    assert len(cross) == 1 and cross[0].through
+
+
+# ---------------------------------------------------------------- maliyet
+def test_cost_decreases_with_quantity(block, S):
+    ev = block.evaluate(S, "AL6061", 10)
+    costs = [c for _, c, _ in ev.qty_table]
+    assert costs == sorted(costs, reverse=True)
+    assert ev.best.unit_price == pytest.approx(ev.best.unit_cost * (1 + S.prices.profit))
+
+
+def test_sharp_corner_adds_extra_only_when_selected(block, S):
+    base = block.evaluate(S, "AL6061", 10).best.unit_cost
+    block.rec.corners[0].keep_sharp = True
+    try:
+        with_sharp = block.evaluate(S, "AL6061", 10).best.unit_cost
+    finally:
+        block.rec.corners[0].keep_sharp = False
+    e = S.prices.extras["KESKIN_KOSE"]
+    assert with_sharp - base == pytest.approx(e.amount)
+
+
+def test_harder_material_takes_longer(block, S):
+    al = block.evaluate(S, "AL6061", 10).results
+    st = block.evaluate(S, "AISI304", 10).results
+    t_al = {r.route.name: r.total_minutes for r in al}
+    t_st = {r.route.name: r.total_minutes for r in st}
+    assert all(t_st[k] > t_al[k] for k in t_al)
+
+
+def test_calibration_learns(block, shaft, S):
+    s = setmod.Settings()
+    samples = []
+    for pa, mat, q in ((block, "AL6061", 10), (shaft, "C45", 20), (block, "C45", 5)):
+        ev = pa.evaluate(s, mat, q, mode="manuel")
+        # gerçek maliyet: işleme 1,5 kat pahalı
+        known = ev.best.unit_cost + 0.5 * ev.best.machining_cost
+        samples.append(calibration.sample_from_cost(f"{pa.name}{mat}", pa.path, mat, q, known, ev.best,
+                                                    pa.rec.stock.volume, pa.geom.volume, pa.geom.area, 0, []))
+    res = calibration.fit(samples, s.prices)
+    assert res.n == 3
+    assert res.err_after < res.err_before
+    assert res.global_k == pytest.approx(1.5, rel=0.05)
+    s.samples = samples
+    manual = block.evaluate(s, "AL6061", 10, mode="manuel").best.unit_cost
+    opt = block.evaluate(s, "AL6061", 10, mode="optimize").best.unit_cost
+    assert opt > manual
+
+
+def test_reports(block, S, tmp_path):
+    from stepmaliyet import report
+    ev = block.evaluate(S, "AL6061", 10)
+    ctx = report.ReportContext(block, ev, S, "AL6061", 10)
+    report.write_pdf(ctx, str(tmp_path / "r.pdf"))
+    report.write_xlsx(ctx, str(tmp_path / "r.xlsx"))
+    assert os.path.getsize(tmp_path / "r.pdf") > 10_000
+    assert os.path.getsize(tmp_path / "r.xlsx") > 3_000
+
+
+@pytest.mark.parametrize("name", ["nist_ctc_01_asme1_ap242-e1.stp", "nist_ftc_10_asme1_ap242-e2.stp"])
+def test_nist_benchmark(name, S):
+    pa = analyse_file(sample(name), S)
+    ev = pa.evaluate(S, "AL6061", 10)
+    assert pa.rec.part_class == "prizmatik"
+    assert ev.best.unit_cost > 0 and len(pa.rec.holes) >= 10

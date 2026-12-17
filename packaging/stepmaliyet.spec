@@ -1,0 +1,39 @@
+# -*- mode: python ; coding: utf-8 -*-
+# PyInstaller tanımı:  pyinstaller packaging/stepmaliyet.spec --noconfirm
+import os
+from PyInstaller.utils.hooks import collect_all, collect_dynamic_libs
+
+ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
+
+datas, binaries, hiddenimports = [], [], []
+d, b, h = collect_all("OCP")
+datas += d; binaries += b; hiddenimports += h
+# OCP ikili dosyası VTK kütüphanelerine bağlı: yalnız ikili dosyaları al
+binaries += collect_dynamic_libs("vtkmodules")
+binaries += collect_dynamic_libs("cadquery_ocp")
+
+datas += [
+    (os.path.join(ROOT, "stepmaliyet", "data"), os.path.join("stepmaliyet", "data")),
+    (os.path.join(ROOT, "stepmaliyet", "fonts"), os.path.join("stepmaliyet", "fonts")),
+]
+
+a = Analysis(
+    [os.path.join(ROOT, "app.py")],
+    pathex=[ROOT],
+    binaries=binaries,
+    datas=datas,
+    hiddenimports=hiddenimports + ["stepmaliyet.data", "stepmaliyet.fonts", "stepmaliyet.data.ornekler"],
+    excludes=["cadquery", "matplotlib", "tkinter", "IPython", "pytest", "trame", "trame_vtk", "casadi",
+              "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets", "PySide6.Qt3DCore", "PySide6.QtQuick",
+              "PySide6.QtQml", "PySide6.QtMultimedia", "PySide6.QtCharts"],
+    noarchive=False,
+)
+pyz = PYZ(a.pure)
+exe = EXE(
+    pyz, a.scripts, [],
+    exclude_binaries=True,
+    name="StepMaliyet",
+    console=False,
+    icon=None,
+)
+coll = COLLECT(exe, a.binaries, a.datas, name="StepMaliyet")
