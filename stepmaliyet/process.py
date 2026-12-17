@@ -264,7 +264,34 @@ def _routes_prismatic(G, R, m, params) -> list[Route]:
             r.notes.append(f"{n_angled} açılı yön için özel bağlama/aparat")
         return r
 
-    routes = [build("DIK", False), build("BESEKSEN", True)]
+    def squared_then(machine: str, five_axis: bool) -> Route:
+        """Blok hazırlama (konvansiyonel freze: 6 yüz gönye/ölçü) + CNC işleme."""
+        base = build(machine, five_axis)
+        c = CAPS["FREZE"]
+        ex, ey, ez = (float(v) for v in R.extents)
+        area6 = 2 * (sx * sy + sx * sz + sy * sz)
+        v_sq = max(0.0, R.stock.volume - ex * ey * ez)
+        prep = [
+            Operation("FREZE", 1, "Blok hazırlama: 6 yüz alın", f"{ex:.0f} × {ey:.0f} × {ez:.0f} mm gönyeye",
+                      area6 / 100 / (c["face_a"] * math.sqrt(m)) * (1 + rapid)),
+        ]
+        if v_sq > 0:
+            prep.append(Operation("FREZE", 1, "Ölçüye getirme talaşı", f"{v_sq / 1000:.1f} cm³",
+                                  v_sq / 1000 / (c["rough_q"] * m) * (1 + rapid)))
+        rest = [o for o in base.ops if o.name != "Alın frezeleme"]
+        for o in rest:
+            if o.name == "Kaba boşaltma":
+                v = max(0.0, ex * ey * ez - G.volume - sum(h.volume for h in drilled))
+                o.detail = f"{v / 1000:.1f} cm³ talaş"
+                o.minutes = v / 1000 / (CAPS[machine]["rough_q"] * m) * (1 + rapid)
+        r = Route(f"Freze (blok hazırlama) + {MACHINE_NAMES[machine]}", ["FREZE", machine],
+                  {"FREZE": 3, machine: base.setups[machine]}, prep + rest,
+                  {"FREZE": 1, machine: base.tool_changes[machine]})
+        r.special_clamps = base.special_clamps
+        r.notes = list(base.notes)
+        return r
+
+    routes = [build("DIK", False), build("BESEKSEN", True), squared_then("DIK", False)]
     simple = R.freeform_area < 0.02 * G.area and n_angled == 0 and len(R.holes) <= 12
     if simple:
         routes.append(build("FREZE", False))

@@ -45,6 +45,15 @@ def stock_shape(R):
     return BRepPrimAPI_MakeBox(ax2, sx, sy, sz).Shape()
 
 
+def squared_block(R):
+    """Blok hazırlama sonrası: parça boyutlarında gönyeli blok."""
+    ex, ey, ez = (float(v) for v in R.extents)
+    F, c = R.frame, R.stock_center
+    corner = c - F[0] * ex / 2 - F[1] * ey / 2 - F[2] * ez / 2
+    ax2 = gp_Ax2(gp_Pnt(*map(float, corner)), gp_Dir(*map(float, F[2])), gp_Dir(*map(float, F[0])))
+    return BRepPrimAPI_MakeBox(ax2, ex, ey, ez).Shape()
+
+
 def _rdp(pts: np.ndarray, eps: float) -> np.ndarray:
     """Douglas-Peucker sadeleştirme."""
     if len(pts) < 3:
@@ -159,7 +168,12 @@ def build_stages(pa, result, evaluation) -> list[Stage]:
             key = f"after:{m}"
             if key not in cache:
                 try:
-                    cache[key] = turned_shape(G, R) if m in ("TORNA", "CYTORNA") else None
+                    if m in ("TORNA", "CYTORNA"):
+                        cache[key] = turned_shape(G, R)
+                    elif m == "FREZE" and R.part_class == "prizmatik":
+                        cache[key] = squared_block(R)
+                    else:
+                        cache[key] = None
                 except Exception:  # noqa: BLE001
                     cache[key] = None
             stages.append(Stage("ara", f"{MACHINE_NAMES.get(m, m)} sonrası", cache[key] or G.shape,

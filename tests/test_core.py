@@ -205,3 +205,12 @@ def test_stages_for_shaft(S, shaft):
         p = GProp_GProps()
         BRepGProp.VolumeProperties_s(ara, p)
         assert p.Mass() == pytest.approx(87051, rel=0.1)
+
+
+def test_squared_block_route_has_intermediate(S, block):
+    from stepmaliyet.stages import build_stages
+    ev = block.evaluate(S, "AL6061", 10)
+    r = next(r for r in ev.results if r.route.machines == ["FREZE", "DIK"])
+    st = build_stages(block, r, ev)
+    assert [s.kind for s in st] == ["ham", "proses", "ara", "proses", "son"]
+    assert st[2].title == "Freze sonrası" and st[2].shape is not None
