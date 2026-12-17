@@ -108,7 +108,11 @@ def test_tabs_project_batch_currency(tmp_path):
     assert p1.tbl_routes.item(0, 3).text().endswith("€") and tl_text.endswith("$")   # varsayılan dolar
     w.set_currency("TL")
     w.set_report_format("xlsx")
-    assert "Excel" in p1.btn_report.text()
+    assert p1.btn_report.text() == "Rapor Oluştur" and "Excel" in p1.btn_report.toolTip()
+    out2 = tmp_path / "toplu.xlsx"
+    w.write_batch([p1, p2], str(out2))
+    from openpyxl import load_workbook
+    assert len(load_workbook(out2).sheetnames) == 3
     w.dirty = False
     w.close()
     money.set_currency("TL")

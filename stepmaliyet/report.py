@@ -137,6 +137,66 @@ def write_xlsx(ctx: ReportContext, path: str):
     wb.save(path)
 
 
+def write_xlsx_many(ctxs: list[ReportContext], path: str):
+    """Toplu Excel rapor: Özet sayfası ve her parça için ayrı sayfa."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+    bold = Font(bold=True)
+    head = PatternFill("solid", fgColor="DDE3EC")
+    sym = money.symbol()
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Özet"
+    ws.append([f"RS KMM – Toplu Teklif ({len(ctxs)} Parça)"])
+    ws["A1"].font = Font(bold=True, size=14)
+    ws.append([])
+    ws.append(["Parça", "Malzeme", "Adet", "Rota", f"Birim Maliyet ({sym})", f"Teklif ({sym})",
+               f"Toplam Teklif ({sym})"])
+    for c in ws[ws.max_row]:
+        c.font, c.fill = bold, head
+    total = 0.0
+    for c in ctxs:
+        b = c.chosen
+        ws.append([c.part.name, c.material, c.qty, b.route.name, round(money.convert(b.unit_cost), 2),
+                   round(money.convert(b.unit_price), 2), round(money.convert(b.unit_price * c.qty), 2)])
+        total += b.unit_price * c.qty
+    ws.append(["Toplam", "", "", "", "", "", round(money.convert(total), 2)])
+    for c in ws[ws.max_row]:
+        c.font = bold
+    for col, wd in zip("ABCDEFG", (30, 12, 8, 34, 18, 16, 20)):
+        ws.column_dimensions[col].width = wd
+    used = {"Özet"}
+    for c in ctxs:
+        info, cost, _routes, ops = _rows(c)
+        name = "".join(ch for ch in c.part.name if ch not in "[]:*?/\\")[:28] or "Parça"
+        base, k = name, 2
+        while name in used:
+            name = f"{base[:25]}_{k}"
+            k += 1
+        used.add(name)
+        w = wb.create_sheet(name)
+        for kk, v in info:
+            w.append([kk, v])
+        w.append([])
+        w.append([f"Maliyet Kırılımı (Rota: {c.chosen.route.name})", f"{sym}/Parça"])
+        for x in w[w.max_row]:
+            x.font, x.fill = bold, head
+        for kk, v in cost:
+            w.append([kk, round(money.convert(v), 2)])
+        w.append(["Birim Maliyet", round(money.convert(c.chosen.unit_cost), 2)])
+        w.append(["Teklif Birim Fiyatı (Kâr Dahil)", round(money.convert(c.chosen.unit_price), 2)])
+        w.append([])
+        w.append(["Tezgah", "Bağlama", "İşlem", "Takım", "Ayrıntı", "dk/Parça"])
+        for x in w[w.max_row]:
+            x.font, x.fill = bold, head
+        for o in ops:
+            w.append([o[0], o[1], o[2], o[5], o[3], round(o[4], 3)])
+        w.append(["Kullanılan Takımlar", ", ".join(c.chosen.route.tool_list())])
+        for col, wd in zip("ABCDEF", (48, 30, 30, 34, 50, 10)):
+            w.column_dimensions[col].width = wd
+    wb.save(path)
+
+
 def _fonts():
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont

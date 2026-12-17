@@ -137,7 +137,8 @@ class PartPage(QWidget):
 
     def update_report_button(self):
         fmt = "PDF" if self.settings.report_format == "pdf" else "Excel"
-        self.btn_report.setText(f"Rapor Oluştur ({fmt})")
+        self.btn_report.setText("Rapor Oluştur")
+        self.btn_report.setToolTip(f"Ayarlar → Rapor Çıktı Formatı'ndaki formatta ({fmt}) rapor oluşturur.")
 
     def refresh_choices(self):
         """Malzeme listesi ve ek işlemler (fiyat listesi değişince)."""

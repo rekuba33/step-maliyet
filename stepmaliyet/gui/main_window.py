@@ -66,7 +66,7 @@ class MainWindow(QMainWindow):
         self.a_save_as = self._act(m, "Farklı Kaydet...", lambda: self.save_project(True), QKeySequence.SaveAs)
         m.addSeparator()
         self.a_report = self._act(m, "Rapor Oluştur", lambda: self.page and self.page.export_report())
-        self.a_batch = self._act(m, "Toplu Rapor Oluştur (PDF)...", self.batch_report)
+        self.a_batch = self._act(m, "Toplu Rapor Oluştur...", self.batch_report)
         m.addSeparator()
         self._act(m, "Sekmeyi Kapat", lambda: self.close_tab(self.docs.currentIndex()), QKeySequence.Close)
         self._act(m, "Çıkış", self.close, QKeySequence.Quit)
@@ -162,7 +162,7 @@ class MainWindow(QMainWindow):
         self.a_save.setEnabled(bool(p and p.part))
         self.a_save_as.setEnabled(bool(p and p.part))
         fmt = "PDF" if self.settings.report_format == "pdf" else "Excel"
-        self.a_report.setText(f"Rapor Oluştur ({fmt})")
+        self.a_report.setToolTip(f"Ayarlar'daki formatta ({fmt}) rapor oluşturur.")
 
     # ------------------------------------------------------------ dosya
     def dragEnterEvent(self, e):  # noqa: N802
@@ -222,7 +222,7 @@ class MainWindow(QMainWindow):
                                                          "açıp malzeme seçin.")
             return
         d = QDialog(self)
-        d.setWindowTitle("Toplu Rapor Oluştur (PDF)")
+        d.setWindowTitle("Toplu Rapor Oluştur")
         v = QVBoxLayout(d)
         v.addWidget(QLabel("Rapora dahil edilecek sekmeler:"))
         boxes = []
@@ -242,7 +242,10 @@ class MainWindow(QMainWindow):
         chosen = [p for c, p in boxes if c.isChecked()]
         if not chosen:
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Toplu Raporu Kaydet", "toplu_teklif.pdf", "PDF (*.pdf)")
+        if self.settings.report_format == "xlsx":
+            path, _ = QFileDialog.getSaveFileName(self, "Toplu Raporu Kaydet", "toplu_teklif.xlsx", "Excel (*.xlsx)")
+        else:
+            path, _ = QFileDialog.getSaveFileName(self, "Toplu Raporu Kaydet", "toplu_teklif.pdf", "PDF (*.pdf)")
         if not path:
             return
         self.write_batch(chosen, path)
@@ -250,7 +253,10 @@ class MainWindow(QMainWindow):
     def write_batch(self, pages: list[PartPage], path: str):
         from .. import report
         try:
-            report.write_pdf_many([p.report_context(with_image=(p is self.page)) for p in pages], path)
+            if path.lower().endswith(".xlsx"):
+                report.write_xlsx_many([p.report_context(with_image=False) for p in pages], path)
+            else:
+                report.write_pdf_many([p.report_context(with_image=(p is self.page)) for p in pages], path)
         except Exception as exc:  # noqa: BLE001
             QMessageBox.critical(self, "Rapor Yazılamadı", f"{exc}\n\n{traceback.format_exc()[-800:]}")
             return

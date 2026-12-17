@@ -12,7 +12,7 @@ STEP dosyasından hammadde, CNC işlem listesi, kullanılan takımlar, tezgah s�
 
 | Menü | İçerik |
 |---|---|
-| **Dosya** | Yeni Maliyet Analizi (yeni sekme), STEP Aç, Analiz Aç, Kaydet, Farklı Kaydet, Rapor Oluştur, Toplu Rapor Oluştur (PDF), Sekmeyi Kapat, Çıkış |
+| **Dosya** | Yeni Maliyet Analizi (yeni sekme), STEP Aç, Analiz Aç, Kaydet, Farklı Kaydet, Rapor Oluştur, Toplu Rapor Oluştur, Sekmeyi Kapat, Çıkış |
 | **Ayarlar** | Maliyetler, Kalibrasyon (tüm parçalar için ortak), Rapor Çıktı Formatı (PDF / Excel), Para Birimi (TL / Euro / Dolar), Ayarları Kaydet |
 | **Görünüm** | Sığdır, Ön, Arka, Sol, Sağ, Üst, Alt, İzometrik |
 
@@ -24,7 +24,7 @@ STEP dosyasından hammadde, CNC işlem listesi, kullanılan takımlar, tezgah s�
 ### Rapor
 
 Her sekmenin sağ altındaki **Rapor Oluştur** düğmesi seçili rotanın raporunu verir. Varsayılan PDF'tir; Excel için *Ayarlar → Rapor Çıktı Formatı → Excel*.
-*Dosya → Toplu Rapor Oluştur (PDF)* açılan pencerede seçtiğiniz sekmeleri tek PDF'te toplar (başta özet tablo, sonra her parça ayrı sayfa).
+*Dosya → Toplu Rapor Oluştur* açılan pencerede seçtiğiniz sekmeleri tek dosyada toplar: PDF'te başta özet tablo, sonra her parça ayrı sayfa; Excel'de Özet sayfası ve her parça ayrı sayfa. Rapor düğmeleri her zaman *Ayarlar → Rapor Çıktı Formatı*'ndaki formatta (PDF veya Excel) çıktı verir.
 
 ### Para birimi
 
