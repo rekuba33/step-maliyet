@@ -102,6 +102,7 @@ class Recognition:
     offaxis_area: float = 0.0             # dönel parçada frezelenecek yüzey alanı
     envelope_volume: float = 0.0          # dönel zarf hacmi
     min_fillet: float | None = None       # modeldeki en küçük iç radyus
+    stock_center: np.ndarray | None = None  # ham parça merkezi (dünya koordinatı)
     warnings: list[str] = field(default_factory=list)
 
 
@@ -261,6 +262,7 @@ def recognise(G: Geometry, prices, params) -> Recognition:
         stock = Stock("cubuk", (dia, length), math.pi * (dia / 2) ** 2 * length,
                       note=f"parça Ø{2 * rmax:.1f} × {zmax - zmin:.1f}")
         env = _envelope_volume(G, axis, origin, zmin, zmax, scale)
+        stock_center = origin + axis * (zmin + zmax) / 2
     else:
         frame, lo, hi = _prismatic_frame(G)
         extents = hi - lo
@@ -271,6 +273,7 @@ def recognise(G: Geometry, prices, params) -> Recognition:
         stock = Stock("blok", (sx, sy, sz), sx * sy * sz,
                       note=f"parça {extents[0]:.1f} × {extents[1]:.1f} × {extents[2]:.1f}")
         env = 0.0
+        stock_center = frame.T @ ((lo + hi) / 2)
 
     # ---- erişim yönleri -----------------------------------------------------
     angled: list[np.ndarray] = []
@@ -322,7 +325,7 @@ def recognise(G: Geometry, prices, params) -> Recognition:
                        frame=frame, extents=extents, stock=stock, holes=holes, corners=corners,
                        angled_dirs=angled, side_dirs=side, freeform_area=freeform_area,
                        turn_area=turn_area, offaxis_area=offaxis_area, envelope_volume=env,
-                       min_fillet=min_fillet, warnings=warnings)
+                       min_fillet=min_fillet, stock_center=stock_center, warnings=warnings)
 
 
 def _coaxial_line(ax, o, axis, origin, scale) -> bool:

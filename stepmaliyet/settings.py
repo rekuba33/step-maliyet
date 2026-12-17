@@ -87,3 +87,21 @@ def save(s: Settings) -> Path:
     tmp.write_text(json.dumps(s.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(p)
     return p
+
+
+def save_samples(samples: list[dict]) -> Path:
+    """Yalnız kalibrasyon örneklerini kalıcı kaydeder (fiyat düzenlemelerine dokunmaz)."""
+    p = settings_path()
+    if p.exists():
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            d = Settings().to_dict()
+    else:
+        d = Settings().to_dict()
+    d["samples"] = samples
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(p)
+    return p
