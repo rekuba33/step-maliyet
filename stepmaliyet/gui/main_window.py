@@ -231,9 +231,9 @@ class MainWindow(QMainWindow):
         if p:
             self.page.load(p) if self.page is not None else self.new_analysis().load(p)
 
-    def load(self, path: str, body: int | None = None):
+    def load(self, path: str, bodies=None, analyse: bool = False):
         """Geçerli sekmeye STEP yükle (komut satırı ve testler için)."""
-        (self.page or self.new_analysis()).load(path, body)
+        (self.page or self.new_analysis()).load(path, bodies, analyse)
 
     def open_project(self):
         p, _ = QFileDialog.getOpenFileName(self, "Maliyet Analizi Aç", self._last_dir(), f"{APP_NAME} analizi (*.{PROJECT_EXT})")

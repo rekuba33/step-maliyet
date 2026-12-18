@@ -289,7 +289,7 @@ class Viewer(QWidget):
         self.pick_corners = False
         self.add_hole_mode = False
         self._hl_hole = None
-        self.show_labels = True
+        self.show_labels = False      # diş etiketleri varsayılan kapalı
         self._part = None
         self._stock = None
         self._stage = None
@@ -334,6 +334,39 @@ class Viewer(QWidget):
         return self.occ.context
 
     # ------------------------------------------------------------------ parça
+    def show_shape(self, shape):
+        """Analizden önce: STEP modelini yalnız gri katı olarak göster."""
+        self.analysis = None
+        self.pick_corners = False
+        self.add_hole_mode = False
+        self.tree.set_stages([], {})
+        if not self.ok:
+            return
+        ctx = self.ctx
+        ctx.RemoveAll(False)
+        self.corner_objs.clear()
+        self.label_objs.clear()
+        self._stage = None
+        self._hl_hole = None
+        self._stock = None
+        ais = AIS_Shape(shape)
+        ais.SetColor(_rgb(*PART))
+        try:
+            dr = ais.Attributes()
+            dr.SetFaceBoundaryDraw(True)
+            dr.SetFaceBoundaryAspect(Prs3d_LineAspect(_rgb(60, 66, 80), Aspect_TypeOfLine.Aspect_TOL_SOLID, 1.0))
+        except Exception:  # noqa: BLE001
+            pass
+        self._part = ais
+        ctx.Display(ais, 1, -1, False)
+        self.occ._fit_pending = True
+        if self.occ._initialized:
+            self.occ.view.SetProj(1, -1, 1)
+            self.occ.view.MustBeResized()
+            self.occ.view.FitAll(0.1, True)
+        ctx.UpdateCurrentViewer()
+        self.occ.update()
+
     def show_part(self, analysis, show_stock: bool = True):
         self.analysis = analysis
         self._stock_on = show_stock

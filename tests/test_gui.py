@@ -16,7 +16,7 @@ def test_main_window_flow():
     app = QApplication.instance() or QApplication([])
     from stepmaliyet.gui.main_window import MainWindow
     w = MainWindow()
-    w.load(str(resources.files("stepmaliyet.data.ornekler").joinpath("ornek_cepli_blok.step")))
+    w.load(str(resources.files("stepmaliyet.data.ornekler").joinpath("ornek_cepli_blok.step")), analyse=True)
     assert w.cmb_mat.currentData() == "AL6061"              # varsayılan malzeme, ağaç hemen gelir
     assert "Önerilen" in w.lbl_summary.text()
     assert w.evaluation is not None and w.viewer.tree.stages
@@ -39,7 +39,7 @@ def test_tree_and_thumbnail():
     from stepmaliyet.gui.main_window import MainWindow
     from stepmaliyet.gui import thumbs
     w = MainWindow()
-    w.load(str(resources.files("stepmaliyet.data.ornekler").joinpath("ornek_mil.step")))
+    w.load(str(resources.files("stepmaliyet.data.ornekler").joinpath("ornek_mil.step")), analyse=True)
     w.cmb_mat.setCurrentIndex(w.cmb_mat.findData("C45"))
     pm = thumbs.render(w.part.geom.shape, (120, 80))
     assert not pm.isNull() and pm.width() == 120
@@ -55,7 +55,7 @@ def test_add_threaded_hole(monkeypatch):
     from stepmaliyet.gui import main_window as mw, part_page
     monkeypatch.setattr(part_page.ThreadDialog, "exec", lambda self: 1)
     w = mw.MainWindow()
-    w.load(str(resources.files("stepmaliyet.data.ornekler").joinpath("ornek_cepli_blok.step")))
+    w.load(str(resources.files("stepmaliyet.data.ornekler").joinpath("ornek_cepli_blok.step")), analyse=True)
     w.cmb_mat.setCurrentIndex(w.cmb_mat.findData("AL6061"))
     h0 = w.part.rec.holes.pop()
     w._holes_changed()
@@ -77,12 +77,12 @@ def test_tabs_project_batch_currency(tmp_path):
     from stepmaliyet.gui.main_window import MainWindow
     smp = resources.files("stepmaliyet.data.ornekler")
     w = MainWindow()
-    w.load(str(smp.joinpath("ornek_cepli_blok.step")))
+    w.load(str(smp.joinpath("ornek_cepli_blok.step")), analyse=True)
     w.cmb_mat.setCurrentIndex(w.cmb_mat.findData("AL6061"))
     p1 = w.page
     p2 = w.new_analysis()
     assert w.docs.count() == 2 and w.page is p2
-    p2.load(str(smp.joinpath("ornek_mil.step")))
+    p2.load(str(smp.joinpath("ornek_mil.step")), analyse=True)
     p2.cmb_mat.setCurrentIndex(p2.cmb_mat.findData("C45"))
     assert w.docs.tabText(1) == "ornek_mil" and p1.evaluation and p2.evaluation
     assert "Alodin Kaplama" in [c.text() for c in p2.extra_checks.values()]
@@ -125,7 +125,7 @@ def test_corner_button_done_and_remove():
     from stepmaliyet.gui.main_window import MainWindow
     w = MainWindow()
     p = w.page
-    p.load(str(resources.files("stepmaliyet.data.ornekler").joinpath("ornek_cepli_blok.step")))
+    p.load(str(resources.files("stepmaliyet.data.ornekler").joinpath("ornek_cepli_blok.step")), analyse=True)
     p.cb_pick.click()
     assert p.cb_pick.isChecked() and p.viewer.btn_done.isVisibleTo(p.viewer)
     assert "✓" in p.lbl_task.text()
@@ -171,7 +171,7 @@ def test_alternative_process_popup_changes_route():
     from stepmaliyet.gui.main_window import MainWindow
     w = MainWindow()            # offscreen: 3B pencere gösterilmez (OCC X penceresi ister)
     p = w.page
-    p.load(str(resources.files("stepmaliyet.data.ornekler").joinpath("ornek_cepli_blok.step")))
+    p.load(str(resources.files("stepmaliyet.data.ornekler").joinpath("ornek_cepli_blok.step")), analyse=True)
     i = next(k for k, s in enumerate(p.stages) if s.kind == "proses")
     p.on_tree_process(i, QPoint(300, 200))
     pop = p._alt_popup
@@ -193,7 +193,7 @@ def test_breakdown_tab_follows_route_recent_and_price_tabs(tmp_path):
     w = MainWindow()
     p = w.page
     step = str(resources.files("stepmaliyet.data.ornekler").joinpath("ornek_cepli_blok.step"))
-    p.load(step)
+    p.load(step, analyse=True)
     assert setmod.load_recent()[0].endswith("ornek_cepli_blok.step")
     w._fill_recent()
     assert any("ornek_cepli_blok" in a.text() for a in w.menu_recent.actions())
@@ -234,5 +234,45 @@ def test_dark_theme_and_splash():
     assert p1.y() < p0.y()                               # füze aşağıdan yukarı çıkar
     s._tick()
     s.close()
+    w.dirty = False
+    w.close()
+
+
+def test_open_shows_model_then_analyse_and_assembly_choice(tmp_path):
+    from importlib import resources
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from stepmaliyet import geometry
+    from stepmaliyet.gui.main_window import MainWindow
+    # iki katılı montaj dosyası
+    from OCP.STEPControl import STEPControl_Writer, STEPControl_AsIs
+    from OCP.gp import gp_Trsf, gp_Vec
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+    ex = resources.files("stepmaliyet.data.ornekler")
+    a = geometry.read_step(str(ex.joinpath("ornek_cepli_blok.step")))
+    b = geometry.read_step(str(ex.joinpath("ornek_mil.step")))
+    t = gp_Trsf()
+    t.SetTranslation(gp_Vec(300, 0, 0))
+    comp = geometry.combine([a, BRepBuilderAPI_Transform(b, t, True).Shape()])
+    wr = STEPControl_Writer()
+    wr.Transfer(comp, STEPControl_AsIs)
+    path = str(tmp_path / "montaj.step")
+    wr.Write(path)
+    w = MainWindow()
+    p = w.page
+    asked = {}
+
+    def fake_ask(names, vols, checked=None):
+        asked["n"] = len(names)
+        return [0]                       # yalnız blok kalsın
+    p.ask_bodies = fake_ask
+    p.load(path)
+    assert asked["n"] == 2 and p.part is None and p.evaluation is None
+    assert p.btn_analyse.isEnabled() and not p.btn_report.isEnabled()   # analizden önce rapor pasif
+    assert not p.cb_labels.isChecked()                                   # diş etiketleri kapalı
+    p.run_analysis()
+    assert p.part is not None and p.evaluation is not None and p.btn_report.isEnabled()
+    assert p.part.rec.part_class == "prizmatik" and p.part.bodies == [0]
+    assert not p.btn_analyse.isEnabled()
     w.dirty = False
     w.close()

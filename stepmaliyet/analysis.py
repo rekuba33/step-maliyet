@@ -42,6 +42,7 @@ class PartAnalysis:
     rec: recognition.Recognition
     body_index: int = 0
     body_count: int = 1
+    bodies: list = field(default_factory=list)     # montajdan seçilen katıların sırası
     routes: dict[str, list[process.Route]] = field(default_factory=dict)  # malzeme -> rotalar
 
     @property
@@ -128,3 +129,12 @@ def analyse_file(path: str, settings: Settings, body: int | None = None) -> Part
     G = geometry.analyse(solids[body])
     R = recognition.recognise(G, settings.prices, settings.params)
     return PartAnalysis(path=str(path), geom=G, rec=R, body_index=body, body_count=len(solids))
+
+
+def analyse_shape(path: str, shape, settings: Settings, bodies: list[int] | None = None,
+                  body_count: int = 1) -> PartAnalysis:
+    """Kullanıcının seçtiği katı(lar)dan oluşan şekli analiz eder."""
+    G = geometry.analyse(shape)
+    R = recognition.recognise(G, settings.prices, settings.params)
+    bodies = list(bodies or [0])
+    return PartAnalysis(path=str(path), geom=G, rec=R, body_index=bodies[0], body_count=body_count, bodies=bodies)

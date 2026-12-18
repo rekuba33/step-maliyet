@@ -1,8 +1,10 @@
 """Küçük düzenleme pencereleri."""
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog,
-                               QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSpinBox, QWidget)
+                               QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSpinBox, QVBoxLayout,
+                               QWidget)
 
 
 def _dspin(value, lo=0.0, hi=1e9, dec=2, suffix=""):
@@ -225,3 +227,61 @@ class ThreadDialog(QDialog):
         if not name:
             return None, None, None
         return name, self.pitch.currentData(), min(self.length.value(), self.hole.depth)
+
+
+class SolidsDialog(QDialog):
+    """Montaj STEP'i: ürün ağacındaki katılar; tikli olanlar analize dahil edilir."""
+
+    def __init__(self, names: list[str], volumes: list[float], checked: list[int] | None = None, parent=None):
+        super().__init__(parent)
+        from PySide6.QtWidgets import QTreeWidget, QTreeWidgetItem
+        self.setWindowTitle("Montaj Modeli: Katı Seçimi")
+        self.resize(520, 460)
+        v = QVBoxLayout(self)
+        lab = QLabel(f"Bu STEP dosyasında {len(names)} katı model var. Analize dahil edilecekleri işaretleyin; "
+                     "işaretsizler modelden çıkarılır.")
+        lab.setWordWrap(True)
+        v.addWidget(lab)
+        self.tree = QTreeWidget()
+        self.tree.setHeaderLabels(["Katı Model", "Hacim cm³"])
+        self.tree.setRootIsDecorated(False)
+        self.tree.header().setStretchLastSection(False)
+        from PySide6.QtWidgets import QHeaderView
+        self.tree.header().setSectionResizeMode(0, QHeaderView.Stretch)
+        self.tree.header().setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        on = set(range(len(names))) if checked is None else set(checked)
+        for i, (n, vol) in enumerate(zip(names, volumes)):
+            it = QTreeWidgetItem([n, f"{vol / 1000:,.1f}".replace(",", "X").replace(".", ",").replace("X", ".")])
+            it.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+            it.setCheckState(0, Qt.Checked if i in on else Qt.Unchecked)
+            self.tree.addTopLevelItem(it)
+        self.tree.itemChanged.connect(lambda *_: self._update())
+        v.addWidget(self.tree, 1)
+        hb = QHBoxLayout()
+        b_all = QPushButton("Hepsini Seç")
+        b_all.clicked.connect(lambda: self._set_all(True))
+        b_none = QPushButton("Hepsini Kaldır")
+        b_none.clicked.connect(lambda: self._set_all(False))
+        hb.addWidget(b_all)
+        hb.addWidget(b_none)
+        hb.addStretch(1)
+        v.addLayout(hb)
+        self.bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        self.bb.button(QDialogButtonBox.Ok).setText("Tamam")
+        self.bb.button(QDialogButtonBox.Cancel).setText("Vazgeç")
+        self.bb.accepted.connect(self.accept)
+        self.bb.rejected.connect(self.reject)
+        v.addWidget(self.bb)
+        self._update()
+
+    def _set_all(self, on: bool):
+        for i in range(self.tree.topLevelItemCount()):
+            self.tree.topLevelItem(i).setCheckState(0, Qt.Checked if on else Qt.Unchecked)
+
+    def selected(self) -> list[int]:
+        return [i for i in range(self.tree.topLevelItemCount())
+                if self.tree.topLevelItem(i).checkState(0) == Qt.Checked]
+
+    def _update(self):
+        self.bb.button(QDialogButtonBox.Ok).setEnabled(bool(self.selected()))

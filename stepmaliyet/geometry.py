@@ -297,3 +297,86 @@ def analyse(shape: TopoDS_Shape, mesh_deflection: float | None = None) -> Geomet
                     aabb_min=np.array([xmin, ymin, zmin]), aabb_max=np.array([xmax, ymax, zmax]),
                     obb_center=obb_center, obb_axes=obb_axes, obb_half=obb_half,
                     face_map=fmap, edge_map=emap, vertex_edges=vertex_edges, vertex_pos=vertex_pos)
+
+
+def read_step_parts(path: str) -> list[tuple[str, TopoDS_Shape]]:
+    """STEP içindeki katı modelleri adlarıyla döndürür (montajlarda ürün ağacındaki adlar).
+
+    Ad okunamazsa "Katı N" verilir. Katılar dünya konumundadır.
+    """
+    out: list[tuple[str, TopoDS_Shape]] = []
+    try:
+        from OCP.STEPCAFControl import STEPCAFControl_Reader
+        from OCP.TDocStd import TDocStd_Document
+        from OCP.TCollection import TCollection_ExtendedString
+        from OCP.XCAFDoc import XCAFDoc_DocumentTool
+        from OCP.TDF import TDF_LabelSequence, TDF_Label
+        from OCP.TDataStd import TDataStd_Name
+        from OCP.TopLoc import TopLoc_Location
+
+        doc = TDocStd_Document(TCollection_ExtendedString("MDTV-XCAF"))
+        r = STEPCAFControl_Reader()
+        r.SetNameMode(True)
+        if r.ReadFile(str(path)) != IFSelect_ReturnStatus.IFSelect_RetDone or not r.Transfer(doc):
+            raise StepReadError("xcaf")
+        st = XCAFDoc_DocumentTool.ShapeTool_s(doc.Main())
+
+        def name_of(lab) -> str:
+            attr = TDataStd_Name()
+            if lab.FindAttribute(TDataStd_Name.GetID_s(), attr):
+                n = attr.Get().ToExtString()
+                return "" if n.startswith("=>") else n
+            return ""
+
+        def walk(lab, loc, prefix):
+            if st.IsAssembly_s(lab):
+                comps = TDF_LabelSequence()
+                st.GetComponents_s(lab, comps, False)
+                for i in range(1, comps.Length() + 1):
+                    c = comps.Value(i)
+                    ref = TDF_Label()
+                    cloc = loc.Multiplied(st.GetLocation_s(c))
+                    nm = name_of(c)
+                    if st.GetReferredShape_s(c, ref):
+                        walk(ref, cloc, nm or name_of(ref))
+                return
+            shp = st.GetShape_s(lab)
+            if shp.IsNull():
+                return
+            shp = shp.Moved(loc)
+            sols = solids_of(shp)
+            base = prefix or name_of(lab) or "Katı"
+            for k, s in enumerate(sols):
+                out.append((base if len(sols) == 1 else f"{base} ({k + 1})", s))
+
+        roots = TDF_LabelSequence()
+        st.GetFreeShapes(roots)
+        for i in range(1, roots.Length() + 1):
+            walk(roots.Value(i), TopLoc_Location(), "")
+    except Exception:  # noqa: BLE001 - adsız okumaya düş
+        out = []
+    if not out:
+        sols = solids_of(read_step(path))
+        out = [(f"Katı {i + 1}", s) for i, s in enumerate(sols)]
+    # aynı adları ayırt et
+    seen: dict[str, int] = {}
+    named = []
+    for n, s in out:
+        n = n.strip() or "Katı"
+        seen[n] = seen.get(n, 0) + 1
+        named.append((n if seen[n] == 1 else f"{n} #{seen[n]}", s))
+    return named
+
+
+def combine(solids: list[TopoDS_Shape]) -> TopoDS_Shape:
+    """Seçilen katıları tek şekil (bileşik) yapar; tek katıysa kendisi."""
+    if len(solids) == 1:
+        return solids[0]
+    from OCP.BRep import BRep_Builder
+    from OCP.TopoDS import TopoDS_Compound
+    c = TopoDS_Compound()
+    b = BRep_Builder()
+    b.MakeCompound(c)
+    for s in solids:
+        b.Add(c, s)
+    return c

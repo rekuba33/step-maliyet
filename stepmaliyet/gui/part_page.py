@@ -80,7 +80,7 @@ class PartPage(QWidget):
                                    "color:white; font-weight:bold; border:1px solid #17804a; border-radius:3px; }")
         self.cb_pick.toggled.connect(self.set_corner_mode)
         self.cb_labels = QCheckBox("Diş Etiketleri")
-        self.cb_labels.setChecked(True)
+        self.cb_labels.setChecked(False)
         self.cb_labels.toggled.connect(self.viewer.set_labels)
         for w in (self.cb_pick, self.cb_stock, self.cb_labels):
             vb.addWidget(w)
@@ -113,6 +113,17 @@ class PartPage(QWidget):
         rv.addWidget(self.tabs, 1)
         rb = QHBoxLayout()
         rb.addStretch(1)
+        self.btn_analyse = QPushButton("Analiz Et")
+        self.btn_analyse.setMinimumHeight(32)
+        self.btn_analyse.setToolTip("STEP modelini analiz eder: ham malzeme, işlemler, süreler ve maliyet.")
+        self.btn_analyse.setStyleSheet("QPushButton { font-weight:bold; padding:4px 18px; background:#2f6fd6; "
+                                       "color:white; border:1px solid #2559ad; border-radius:3px; } "
+                                       "QPushButton:hover { background:#3b7be0; } "
+                                       "QPushButton:disabled { background: palette(button); color: palette(mid); "
+                                       "border:1px solid palette(mid); }")
+        self.btn_analyse.clicked.connect(self.run_analysis)
+        self.btn_analyse.setEnabled(False)
+        rb.addWidget(self.btn_analyse)
         self.btn_report = QPushButton("Rapor Oluştur")
         self.btn_report.setMinimumHeight(32)
         self.btn_report.setStyleSheet("QPushButton { font-weight:bold; padding:4px 18px; background: palette(button); color: palette(button-text); border:1px solid palette(mid); border-radius:3px; } "
@@ -216,12 +227,13 @@ class PartPage(QWidget):
         self.lbl_file = QLabel("—")
         self.lbl_file.setWordWrap(True)
         f.addRow("Dosya", self.lbl_file)
-        self.cmb_body = QComboBox()
-        self.cmb_body.currentIndexChanged.connect(self.on_body_changed)
-        self.cmb_body.setVisible(False)
-        self.lbl_body = QLabel("Gövde")
+        self.btn_solids = QPushButton("Katı Seçimi...")
+        self.btn_solids.setToolTip("Montaj modelinde analize dahil edilecek katıları değiştirir.")
+        self.btn_solids.clicked.connect(self.choose_solids)
+        self.btn_solids.setVisible(False)
+        self.lbl_body = QLabel("Katılar")
         self.lbl_body.setVisible(False)
-        f.addRow(self.lbl_body, self.cmb_body)
+        f.addRow(self.lbl_body, self.btn_solids)
         self.cmb_mat = QComboBox()
         self.cmb_mat.currentIndexChanged.connect(self.recalc)
         f.addRow("Malzeme *", self.cmb_mat)
@@ -572,53 +584,119 @@ class PartPage(QWidget):
         b.clicked.connect(cb)
         return b
 
-    def load(self, path: str, body: int | None = None):
+    def ask_bodies(self, names, volumes, checked=None):
+        """Montaj modelinde katı seçimi penceresi (testlerde değiştirilebilir). None = vazgeçildi."""
+        from .dialogs import SolidsDialog
+        d = SolidsDialog(names, volumes, checked, self)
+        return d.selected() if d.exec() else None
+
+    def load(self, path: str, bodies: list[int] | int | None = None, analyse: bool = False):
+        """STEP'i açar ve 3B'de gösterir. Analiz, Analiz Et düğmesiyle (ya da analyse=True) yapılır."""
+        from .. import geometry
         QApplication.setOverrideCursor(Qt.WaitCursor)
         self.status(f"Okunuyor: {path}")
         QApplication.processEvents()
         try:
-            self.part = analyse_file(path, self.settings, body)
+            parts = geometry.read_step_parts(path)
         except Exception as exc:  # noqa: BLE001
             QApplication.restoreOverrideCursor()
-            QMessageBox.critical(self, "Hata", f"Dosya analiz edilemedi:\n{exc}\n\n{traceback.format_exc()[-800:]}")
+            QMessageBox.critical(self, "Hata", f"Dosya okunamadı:\n{exc}\n\n{traceback.format_exc()[-800:]}")
             return
         QApplication.restoreOverrideCursor()
-        if hasattr(self.win, "add_recent") and body is None:
-            self.win.add_recent(path)
-        pa = self.part
+        if not parts:
+            QMessageBox.critical(self, "Hata", "STEP dosyasında katı model bulunamadı.")
+            return
+        if isinstance(bodies, int):
+            bodies = [bodies]
+        if bodies is None:
+            if len(parts) > 1:
+                bodies = self.ask_bodies([n for n, _ in parts], [geometry.volume(s) for _, s in parts])
+                if not bodies:
+                    self.status("Açma iptal edildi.", 4000)
+                    return
+            else:
+                bodies = [0]
+            if hasattr(self.win, "add_recent"):
+                self.win.add_recent(path)
+        bodies = [b for b in bodies if 0 <= b < len(parts)] or [0]
+        self.step_path = path
+        self.step_parts = parts
+        self.bodies = bodies
+        self.shape = geometry.combine([parts[b][1] for b in bodies])
+        self.part = None
+        self.evaluation = None
         self.cb_pick.setChecked(False)
         self.btn_add_hole.setChecked(False)
-        self.title = pa.name
+        self.title = Path(path).stem
         self.win.page_renamed(self)
-        self.lbl_file.setText(path)
-        self.cmb_body.blockSignals(True)
-        self.cmb_body.clear()
-        if pa.body_count > 1:
-            for i in range(pa.body_count):
-                self.cmb_body.addItem(f"Gövde {i + 1}", i)
-            self.cmb_body.setCurrentIndex(pa.body_index)
-        self.cmb_body.blockSignals(False)
-        self.cmb_body.setVisible(pa.body_count > 1)
-        self.lbl_body.setVisible(pa.body_count > 1)
+        self.lbl_file.setText(Path(path).name)
+        self.lbl_file.setToolTip(path)
+        multi = len(parts) > 1
+        self.btn_solids.setText(f"{len(bodies)} / {len(parts)} Katı Seçili · Değiştir...")
+        self.btn_solids.setVisible(multi)
+        self.lbl_body.setVisible(multi)
+        self.cmb_mat.blockSignals(True)
+        i = self.cmb_mat.findData(DEFAULT_MATERIAL)
+        if not self.cmb_mat.currentData():
+            self.cmb_mat.setCurrentIndex(i if i >= 0 else min(1, self.cmb_mat.count() - 1))
+        self.cmb_mat.blockSignals(False)
+        self._clear_results()
+        self.viewer.show_shape(self.shape)
+        self.btn_analyse.setEnabled(True)
+        self.btn_analyse.setText("Analiz Et")
+        self.lbl_summary.setText("<b>Model yüklendi.</b> Malzeme ve adedi seçip sağ alttaki <b>Analiz Et</b> "
+                                 "düğmesine basın.")
+        self.status("Model yüklendi. Analiz için Analiz Et düğmesine basın.")
+        self.win._update_actions()
+        if analyse:
+            self.run_analysis()
+
+    def choose_solids(self):
+        if not getattr(self, "step_parts", None):
+            return
+        from .. import geometry
+        sel = self.ask_bodies([n for n, _ in self.step_parts], [geometry.volume(s) for _, s in self.step_parts],
+                              self.bodies)
+        if sel and sel != self.bodies:
+            self.load(self.step_path, sel)
+
+    def _clear_results(self):
+        for t in (self.tbl_routes, self.tbl_break, self.tbl_qty, self.tbl_ops, self.tbl_holes, self.tbl_corners):
+            t.setRowCount(0)
+        for lab in (self.lbl_class, self.lbl_dims, self.lbl_vol, self.lbl_stock, self.lbl_feat):
+            lab.setText("—")
+        self.lbl_warn.setText("")
+        self.viewer.tree.set_stages([], {})
+        self.stages = []
+        self.btn_report.setEnabled(False)
+
+    def run_analysis(self):
+        """Analiz Et: geometri tanıma, ham malzeme, rotalar ve maliyet."""
+        from ..analysis import analyse_shape
+        if getattr(self, "shape", None) is None:
+            return
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        self.status("Analiz ediliyor...")
+        QApplication.processEvents()
+        try:
+            self.part = analyse_shape(self.step_path, self.shape, self.settings, self.bodies, len(self.step_parts))
+        except Exception as exc:  # noqa: BLE001
+            QApplication.restoreOverrideCursor()
+            QMessageBox.critical(self, "Hata", f"Model analiz edilemedi:\n{exc}\n\n{traceback.format_exc()[-800:]}")
+            return
+        QApplication.restoreOverrideCursor()
+        pa = self.part
         self.viewer.show_part(pa, self.cb_stock.isChecked())
         self.fill_part_info()
         self.fill_corners()
         self.fill_holes()
         self.route_name = None
         self.viewer.tree.selected = -1
-        if body is None:
-            # yeni parçada varsayılan malzeme Al 6061; işlem ağacı hemen gelir, kullanıcı değiştirebilir
-            self.cmb_mat.blockSignals(True)
-            i = self.cmb_mat.findData(DEFAULT_MATERIAL)
-            self.cmb_mat.setCurrentIndex(i if i >= 0 else min(1, self.cmb_mat.count() - 1))
-            self.cmb_mat.blockSignals(False)
+        self.btn_analyse.setEnabled(False)
+        self.btn_analyse.setText("Analiz Edildi ✓")
         if not self.cmb_mat.currentData():
             self.status("Malzeme seçin: maliyet malzeme seçilince hesaplanır.")
         self.recalc()
-
-    def on_body_changed(self):
-        if self.part and self.cmb_body.currentData() is not None:
-            self.load(self.part.path, self.cmb_body.currentData())
 
     def on_mode_changed(self):
         self.settings.mode = self.cmb_mode.currentData()
@@ -653,7 +731,8 @@ class PartPage(QWidget):
         self.lbl_feat.setText(", ".join(parts))
         warn = list(R.warnings)
         if pa.body_count > 1:
-            warn.append(f"Dosyada {pa.body_count} gövde var; en büyüğü seçildi. Üstten değiştirebilirsiniz.")
+            warn.append(f"Montaj modeli: {pa.body_count} katıdan {len(pa.bodies)} tanesi analize dahil. "
+                        "Değiştirmek için Katı Seçimi düğmesini kullanın.")
         self.lbl_warn.setText("\n".join(warn))
 
     def update_mass(self):
@@ -894,7 +973,7 @@ class PartPage(QWidget):
     def state(self) -> dict:
         """Kaydet: STEP yolu ve kullanıcı seçimleri (geometri STEP'ten yeniden okunur)."""
         pa = self.part
-        return {"version": 1, "step": pa.path if pa else None, "body": pa.body_index if pa else None,
+        return {"version": 1, "step": pa.path if pa else None, "body": pa.body_index if pa else None, "bodies": list(getattr(self, "bodies", []) or []),
                 "material": self.cmb_mat.currentData(), "qty": self.sp_qty.value(),
                 "extras": [k for k, c in self.extra_checks.items() if c.isChecked()],
                 "route": self.route_name,
@@ -913,7 +992,10 @@ class PartPage(QWidget):
         step = d.get("step")
         if not step or not Path(step).exists():
             raise FileNotFoundError(f"Analizin STEP dosyası bulunamadı: {step}")
-        self.load(step, d.get("body"))
+        bodies = d.get("bodies")
+        if bodies is None and d.get("body") is not None:
+            bodies = [d["body"]]
+        self.load(step, bodies, analyse=True)
         pa = self.part
         if pa is None:
             return
