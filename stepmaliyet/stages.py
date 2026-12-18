@@ -163,23 +163,50 @@ def _hole_cyl(h):
                                     h.diameter / 2, h.depth).Shape()
 
 
-def filled_part(G, R, done_holes: set):
-    """Bitmiş parça, henüz delinmemiş delikler dolu (CAD birleştirme)."""
-    shape = G.shape
-    for h in R.holes:
-        if h.id in done_holes:
-            continue
-        fu = BRepAlgoAPI_Fuse(shape, _hole_cyl(h))
-        if fu.IsDone():
-            shape = fu.Shape()
-    if len(done_holes) < len(R.holes):
-        try:
-            from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
-            u = ShapeUpgrade_UnifySameDomain(shape, True, True, False)
-            u.Build()
-            shape = u.Shape()
-        except Exception:  # noqa: BLE001
-            pass
+def _compound(shapes):
+    """Katıları tek bileşikte topla (tek boolean işlemiyle kesmek/birleştirmek için)."""
+    shapes = [x for x in shapes if x is not None]
+    if not shapes:
+        return None
+    if len(shapes) == 1:
+        return shapes[0]
+    from OCP.BRep import BRep_Builder
+    from OCP.TopoDS import TopoDS_Compound
+    b, comp = BRep_Builder(), TopoDS_Compound()
+    b.MakeCompound(comp)
+    for x in shapes:
+        b.Add(comp, x)
+    return comp
+
+
+def _bop(kind, a, tools):
+    """a ile araç listesini tek seferde birleştir/kes (her delik için ayrı boolean yerine)."""
+    tools = [x for x in tools if x is not None]
+    if a is None or not tools:
+        return a
+    from OCP.TopTools import TopTools_ListOfShape
+    la, lt = TopTools_ListOfShape(), TopTools_ListOfShape()
+    la.Append(a)
+    for x in tools:
+        lt.Append(x)
+    op = BRepAlgoAPI_Fuse() if kind == "fuse" else BRepAlgoAPI_Cut()
+    op.SetArguments(la)
+    op.SetTools(lt)
+    op.Build()
+    return op.Shape() if op.IsDone() else a
+
+
+def filled_part(G, R, done_holes: set, cache: dict | None = None):
+    """Bitmiş parça, henüz delinmemiş delikler dolu (CAD birleştirme; tüm delikler tek işlemde)."""
+    todo = [h for h in R.holes if h.id not in done_holes]
+    if not todo:
+        return G.shape
+    key = "filled:" + ",".join(str(h.id) for h in todo)
+    if cache is not None and key in cache:
+        return cache[key]
+    shape = _unify(_bop("fuse", G.shape, [_hole_cyl(h) for h in todo]))
+    if cache is not None:
+        cache[key] = shape
     return shape
 
 
@@ -194,6 +221,7 @@ def faced_block(R):
 
 
 _TURN_TOOLS = ("Cnmg", "Vnmg", "CNMG", "VNMG", "Kesme Bıçağı", "Kesme bıçağı")
+COMPLEX_FACES = 150   # bu kadar yüzeyden fazlası olan parçada pahalı görsel adımlar atlanır
 ALLOW = 0.5          # kaba işleme sonrası bırakılan finiş payı (mm), görselde turuncu kabuk olarak görünür
 
 
@@ -393,6 +421,16 @@ def op_state(pa, route, k: int):
     all_cls = [_op_class(o) for o in ops]
     holes_done = {hid for o in done for hid in o.holes}
     shape = None
+    # delik işlemi: önceki ara üründen yalnız bu işlemin delikleri kesilir (tüm hali yeniden kurmaktan çok hızlı)
+    if k > 0 and cls[-1] == "hole" and ops[k].holes:
+        prev = op_state(pa, route, k - 1)
+        new = [h for h in R.holes if h.id in set(ops[k].holes)]
+        if prev is not None and new:
+            cyls = [_hole_cyl(h) for h in new]
+            shape = _bop("cut", prev, cyls)
+            cache[key] = shape
+            cache[f"rm:{route.name}:{k}"] = _compound(cyls)
+            return shape
     try:
         if R.part_class == "donel" and any(c in ("face_turn", "rough_turn", "turn", "part_off") for c in all_cls):
             shape = _turn_state(G, R, cls, all_cls, holes_done, cache)
@@ -405,21 +443,20 @@ def op_state(pa, route, k: int):
 
 
 def _holes_cut(shape, R, holes_done, only_noncoax: bool = False):
-    for h in R.holes:
-        if h.id in holes_done and not (only_noncoax and h.coaxial):
-            shape = _cut(shape, _hole_cyl(h))
-    return shape
+    cyls = [_hole_cyl(h) for h in R.holes
+            if h.id in holes_done and not (only_noncoax and h.coaxial)]
+    return _bop("cut", shape, cyls)
 
 
 def _mill_state(pa, G, R, done, cls, all_cls, holes_done, cache):
     if "rest" in cls or "mill" in cls or ("finish" in cls and "rest" not in all_cls):
-        return filled_part(G, R, holes_done)
+        return filled_part(G, R, holes_done, cache)
     if "finish" in cls:
         # ince işleme: pay alındı, köşelerde ince takımın büyük çapının radyusu kalır; kalan malzeme sonra
         fin = next(o for o in done if _op_class(o) == "finish")
         rs = _tool_radii(fin)
         r = max(rs) if rs else 0.0
-        part = filled_part(G, R, holes_done)
+        part = filled_part(G, R, holes_done, cache)
         return _unify(_fuse(part, corner_fillers(G, R, r)))
     # blok halleri
     if "square" in cls:
@@ -434,8 +471,9 @@ def _mill_state(pa, G, R, done, cls, all_cls, holes_done, cache):
         r = max(rs) if rs else 0.0
         key = f"rough_body:{r}"
         if key not in cache:
-            part = filled_part(G, R, set())
-            grown = _offset(part, ALLOW)
+            part = filled_part(G, R, set(), cache)
+            # karmaşık parçada ofset çok uzun sürer (saniyeler): pay görseli atlanır
+            grown = _offset(part, ALLOW) if len(G.faces) <= COMPLEX_FACES else None
             body = _common(grown, block) if grown is not None else part
             cache[key] = _unify(_fuse(body, corner_fillers(G, R, r + ALLOW)))
         return _holes_cut(cache[key], R, holes_done)
@@ -461,7 +499,7 @@ def _turn_state(G, R, cls, all_cls, holes_done, cache):
         tail = _bar(R, b0, z0 - 1e-3, rbar) if front_hi else _bar(R, z1 + 1e-3, b1, rbar)
     if "turn" in cls or "mill" in cls or "finish" in cls:
         if "mill" in cls or "finish" in cls:
-            body = filled_part(G, R, holes_done)
+            body = filled_part(G, R, holes_done, cache)
         else:
             key = "turned:" + ",".join(str(h) for h in sorted(holes_done))
             if key not in cache:
@@ -497,7 +535,7 @@ def op_removed(pa, route, k: int):
     before = op_state(pa, route, k - 1)
     after = op_state(pa, route, k)
     rm = None
-    if before is not None and after is not None:
+    if before is not None and after is not None and not before.IsSame(after):
         try:
             c = BRepAlgoAPI_Cut(before, after)
             if c.IsDone():

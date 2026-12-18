@@ -660,33 +660,51 @@ class PartPage(QWidget):
         return stagemod.op_shape(self.part, res.route, st.op_index)
 
     def on_tree_expand(self, i: int, on: bool):
-        """Tezgah kutusunun işlemleri açılınca her işlemden sonraki ara ürünü (CAD) hesapla ve küçük resmini çiz."""
+        """Tezgah kutusunun işlemleri açılınca her işlemden sonraki ara ürünü (CAD) hesapla ve küçük resmini çiz.
+        Karmaşık parçada bu saniyeler sürebilir: resimler arayüzü kilitlemeden, olay döngüsü arasında
+        birer birer hesaplanır (kutu hemen açılır, hazır olmayanlarda "Hesaplanıyor..." yazar)."""
         if not on or self.part is None:
             self.viewer.repaint_3d()
             return
         res = self.current_result()
         cache = self.part.__dict__.setdefault("_thumbs", {})
-        from .thumbs import render
         tree = self.viewer.tree
-        QApplication.setOverrideCursor(Qt.WaitCursor)
-        try:
-            for k, st in enumerate(self.stages):
-                if st.kind != "op" or st.parent != i:
-                    continue
-                key = f"op:{res.route.name}:{st.op_index}"
-                if key not in cache:
-                    shp = self.op_shape(st)
-                    rm = stagemod.op_removed(self.part, res.route, st.op_index)
-                    try:
-                        cache[key] = render(shp, (160, 60), (176, 184, 196),
-                                            extra=(rm, (255, 140, 26))) if shp is not None else None
-                    except Exception:  # noqa: BLE001
-                        cache[key] = None
+        todo = []
+        for k, st in enumerate(self.stages):
+            if st.kind != "op" or st.parent != i:
+                continue
+            key = f"op:{res.route.name}:{st.op_index}"
+            if key in cache:
                 tree.thumbs[k] = cache[key]
-        finally:
-            QApplication.restoreOverrideCursor()
+            else:
+                todo.append((k, st, key))
         tree.update()
         self.viewer.repaint_3d()
+        self._thumb_gen = getattr(self, "_thumb_gen", 0) + 1
+        if todo:
+            self._thumb_step(self._thumb_gen, self.part, res, todo)
+
+    def _thumb_step(self, gen, part, res, todo):
+        """Sıradaki tek işlemin ara ürününü ve küçük resmini hesapla, sonra olay döngüsüne dön."""
+        from PySide6.QtCore import QTimer
+        if gen != getattr(self, "_thumb_gen", 0) or part is not self.part or not todo:
+            return
+        k, st, key = todo[0]
+        cache = part.__dict__.setdefault("_thumbs", {})
+        if key not in cache:
+            from .thumbs import render
+            try:
+                shp = stagemod.op_shape(part, res.route, st.op_index)
+                rm = stagemod.op_removed(part, res.route, st.op_index)
+                cache[key] = render(shp, (160, 60), (176, 184, 196),
+                                    extra=(rm, (255, 140, 26))) if shp is not None else None
+            except Exception:  # noqa: BLE001
+                cache[key] = None
+        tree = self.viewer.tree
+        if k < len(self.stages) and self.stages[k] is st:
+            tree.thumbs[k] = cache[key]
+            tree.update()
+        QTimer.singleShot(0, lambda: self._thumb_step(gen, part, res, todo[1:]))
 
     def on_tree_state(self, i: int):
         st = self.stages[i]
