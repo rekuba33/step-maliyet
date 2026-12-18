@@ -35,7 +35,7 @@ except Exception:  # noqa: BLE001
     OCC_OK = False
 
 from ..stages import stock_shape
-from .tree_overlay import TreeOverlay
+from .tree_overlay import PANEL_W, TreeOverlay
 
 
 def _rgb(r, g, b):
@@ -304,7 +304,7 @@ class Viewer(QWidget):
 
     def resizeEvent(self, e):  # noqa: N802
         super().resizeEvent(e)
-        self.tree.setGeometry(0, 0, 214, self.height())
+        self.tree.setGeometry(0, 0, PANEL_W, self.height())
         self.tree.raise_()
         self._place_done()
 

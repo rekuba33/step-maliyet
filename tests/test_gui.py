@@ -161,3 +161,24 @@ def test_turkish_buttons_and_menu_names():
     assert "Maliyet Analizi Aç..." in names and not any("(PDF)" in n for n in names)
     w.dirty = False
     w.close()
+
+
+def test_alternative_process_popup_changes_route():
+    from importlib import resources
+    from PySide6.QtCore import QPoint
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from stepmaliyet.gui.main_window import MainWindow
+    w = MainWindow()            # offscreen: 3B pencere gösterilmez (OCC X penceresi ister)
+    p = w.page
+    p.load(str(resources.files("stepmaliyet.data.ornekler").joinpath("ornek_cepli_blok.step")))
+    i = next(k for k, s in enumerate(p.stages) if s.kind == "proses")
+    p.on_tree_process(i, QPoint(300, 200))
+    pop = p._alt_popup
+    assert pop.isVisible() and len(pop._rects) == len(p.stages[i].alternatives) >= 2
+    other = next(a for a in pop.alts if not a.current)
+    pop.chosen.emit(other.name)
+    pop.close()
+    assert p.current_result().route.name == other.name
+    w.dirty = False
+    w.close()

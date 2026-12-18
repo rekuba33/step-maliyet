@@ -23,7 +23,9 @@ EDGE = QColor(150, 160, 175)
 
 def tl(x: float) -> str:
     from .. import money
-    return f"{money.convert(x):,.0f}".replace(",", ".") + " " + money.symbol()
+    v = money.convert(x)
+    d = 0 if abs(v) >= 1000 else 2      # küçük tutarlar (ör. $) kuruşuyla
+    return num(v, d) + " " + money.symbol()
 
 
 def num(x: float, d: int = 1) -> str:
@@ -53,6 +55,9 @@ def icon(machine: str):
     return _ICONS[machine]
 
 
+PANEL_W = 214
+
+
 class TreeOverlay(QWidget):
     stateClicked = Signal(int)                 # ham / ara / son kutusu
     processClicked = Signal(int, QPoint)       # proses kutusu, global konum
@@ -80,7 +85,18 @@ class TreeOverlay(QWidget):
             self.selected = -1
         self._layout()
         self.setVisible(bool(stages))
+        self._fit_parent()
         self.update()
+
+    def _fit_parent(self):
+        """Gizli yerel pencere gösterilince bazı sistemlerde boyutu sıfırlanıyor: üst pencereye göre yeniden ayarla."""
+        par = self.parentWidget()
+        if par is not None and (self.width() != PANEL_W or self.height() != par.height()):
+            self.setGeometry(0, 0, PANEL_W, par.height())
+
+    def showEvent(self, e):  # noqa: N802
+        super().showEvent(e)
+        self._fit_parent()
 
     def set_selected(self, i: int):
         self.selected = i
@@ -168,7 +184,7 @@ class TreeOverlay(QWidget):
         self.selected = i
         self.update()
         if self.stages[i].kind == "proses":
-            self.processClicked.emit(i, self.mapToGlobal(self._rects[i].bottomLeft()))
+            self.processClicked.emit(i, self.mapToGlobal(self._rects[i].topRight()))
         else:
             self.stateClicked.emit(i)
 
@@ -257,4 +273,115 @@ class TreeOverlay(QWidget):
                     p.setPen(QUIET)
                     p.drawText(QRect(inner.left(), inner.top() + 109, inner.width(), 16), Qt.AlignLeft,
                                p.fontMetrics().elidedText(st.note, Qt.ElideRight, inner.width()))
+        p.end()
+
+
+# ---------------------------------------------------------------------- alternatifler
+CW, CH = 164, 150      # alternatif kutusu (ana proses kutusundan küçük)
+CI = 56                # alternatif kutusundaki görsel
+
+
+class AltPopup(QWidget):
+    """Proses kutusunun sağında açılan, görselli alternatif proses kutuları (3B'nin üstünde)."""
+    chosen = Signal(str)
+
+    def __init__(self, alts, parent=None, max_right: int | None = None, origin: QPoint | None = None):
+        super().__init__(parent, Qt.Popup | Qt.FramelessWindowHint)
+        self.setAttribute(Qt.WA_DeleteOnClose)
+        self.setMouseTracking(True)
+        self.alts = alts
+        self.hover = -1
+        cur = next((a for a in alts if a.current), None)
+        self.cur_cost = cur.cost if cur else None
+        pad, gap, head = 8, 8, 24
+        n = len(alts)
+        cols = n
+        if max_right is not None and origin is not None:
+            room = max(CW + 2 * pad, max_right - origin.x())
+            cols = max(1, min(n, (room - 2 * pad + gap) // (CW + gap)))
+        rows = (n + cols - 1) // cols
+        self._rects = []
+        for i in range(n):
+            r, c = divmod(i, cols)
+            self._rects.append(QRect(pad + c * (CW + gap), head + pad + r * (CH + gap), CW, CH))
+        self.setFixedSize(2 * pad + cols * CW + (cols - 1) * gap, head + 2 * pad + rows * CH + (rows - 1) * gap)
+
+    def _hit(self, pos):
+        return next((i for i, r in enumerate(self._rects) if r.contains(pos)), -1)
+
+    def mouseMoveEvent(self, e):  # noqa: N802
+        i = self._hit(e.position().toPoint())
+        if i != self.hover:
+            self.hover = i
+            self.setCursor(Qt.PointingHandCursor if i >= 0 else Qt.ArrowCursor)
+            self.update()
+
+    def mousePressEvent(self, e):  # noqa: N802
+        i = self._hit(e.position().toPoint())
+        if i >= 0 and e.button() == Qt.LeftButton:
+            self.chosen.emit(self.alts[i].name)
+        self.close()
+
+    def keyPressEvent(self, e):  # noqa: N802
+        if e.key() == Qt.Key_Escape:
+            self.close()
+
+    def paintEvent(self, e):  # noqa: N802
+        from ..process import MACHINE_NAMES
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.fillRect(self.rect(), QColor(245, 246, 248))
+        p.setPen(QPen(EDGE, 1))
+        p.drawRect(self.rect().adjusted(0, 0, -1, -1))
+        f = QFont(self.font())
+        f.setPointSizeF(8.5)
+        bold = QFont(f)
+        bold.setBold(True)
+        p.setFont(bold)
+        p.setPen(INK)
+        p.drawText(QRect(10, 4, self.width() - 20, 20), Qt.AlignVCenter | Qt.AlignLeft, "Alternatif Prosesler")
+        p.setFont(f)
+        p.setPen(QUIET)
+        p.drawText(QRect(10, 4, self.width() - 20, 20), Qt.AlignVCenter | Qt.AlignRight, "Seçmek için tıklayın")
+        for i, (a, rc) in enumerate(zip(self.alts, self._rects)):
+            path = QPainterPath()
+            path.addRoundedRect(QRectF(rc).adjusted(0.5, 0.5, -0.5, -0.5), 7, 7)
+            p.fillPath(path, QColor(232, 240, 252) if a.current else QColor(255, 255, 255))
+            p.setPen(QPen(ACCENT if a.current else (QColor(120, 140, 170) if i == self.hover else EDGE),
+                          2 if a.current or i == self.hover else 1))
+            p.drawPath(path)
+            inner = rc.adjusted(7, 6, -7, -6)
+            ms = a.machines or []
+            size = CI if len(ms) <= 2 else 44
+            total = len(ms) * size + max(0, len(ms) - 1) * 4
+            x = inner.left() + (inner.width() - total) / 2
+            for m in ms:
+                ic = icon(m)
+                tr = QRectF(x, inner.top(), size, size)
+                if isinstance(ic, QPixmap):
+                    p.drawPixmap(tr, ic, QRectF(ic.rect()))
+                elif ic:
+                    ic.render(p, tr)
+                x += size + 4
+            y = inner.top() + CI + 2
+            p.setPen(INK)
+            p.setFont(bold)
+            p.drawText(QRect(inner.left(), y, inner.width(), 30), Qt.AlignLeft | Qt.TextWordWrap, a.name)
+            p.setFont(f)
+            p.setPen(QUIET)
+            p.drawText(QRect(inner.left(), y + 31, inner.width(), 15), Qt.AlignLeft,
+                       f"{num(a.minutes)} dk/Parça · Hz. {num(a.setup_min, 0)} dk")
+            p.setPen(INK)
+            p.setFont(bold)
+            p.drawText(QRect(inner.left(), y + 47, inner.width(), 16), Qt.AlignLeft, f"{tl(a.cost)} / Parça")
+            p.setFont(f)
+            if a.current:
+                p.setPen(ACCENT)
+                p.drawText(QRect(inner.left(), y + 47, inner.width(), 16), Qt.AlignRight, "✓ Seçili")
+            elif self.cur_cost is not None:
+                d = a.cost - self.cur_cost
+                p.setPen(QColor(190, 50, 40) if d > 0 else QColor(20, 140, 80))
+                p.drawText(QRect(inner.left(), y + 47, inner.width(), 16), Qt.AlignRight,
+                           ("+" if d > 0 else "−") + tl(abs(d)))
         p.end()

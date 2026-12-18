@@ -27,8 +27,19 @@ class Stage:
     setup_min: float = 0.0
     cost: float = 0.0         # proses: TL/parça (hazırlık payı dahil)
     setups: int = 0
-    alternatives: list = field(default_factory=list)   # [(rota adı, birim maliyet, seçili mi)]
+    alternatives: list = field(default_factory=list)   # [Alt]
     note: str = ""
+
+
+@dataclass
+class Alt:
+    """İşlem ağacında bir proses kutusunun alternatifi (başka bir rota)."""
+    name: str
+    cost: float            # rota birim maliyeti (TL)
+    current: bool
+    machines: list = field(default_factory=list)
+    minutes: float = 0.0
+    setup_min: float = 0.0
 
 
 def stock_shape(R):
@@ -153,7 +164,8 @@ def build_stages(pa, result, evaluation) -> list[Stage]:
     kg = f"{result.material_kg:.2f}".replace(".", ",")
     stages = [Stage("ham", "Ham Parça", cache["ham"],
                     note=f"{R.stock.label().replace(' mm', '')} · {kg} kg")]
-    alts = [(r.route.name, r.unit_cost, r.route.name == route.name) for r in evaluation.results]
+    alts = [Alt(r.route.name, r.unit_cost, r.route.name == route.name, list(r.route.machines), r.total_minutes,
+                sum(m.setup_min for m in r.machines)) for r in evaluation.results]
     lines = {m.machine: m for m in result.machines}
     for i, m in enumerate(route.machines):
         ml = lines[m]

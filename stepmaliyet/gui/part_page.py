@@ -5,7 +5,7 @@ import json
 import traceback
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
                                QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QMenu, QMessageBox, QPushButton,
@@ -448,17 +448,23 @@ class PartPage(QWidget):
         self.status(f"3B görüntü: {st.title}", 4000)
 
     def on_tree_process(self, i: int, pos):
+        """Proses kutusuna tıklanınca alternatif prosesler kutunun sağında, 3B'nin üstünde açılır."""
+        from .tree_overlay import AltPopup
         st = self.stages[i]
         self.select_ops_for(st.machine)
-        menu = QMenu(self)
-        menu.addSection("Bu adım için proses seçenekleri")
-        for name, cost, cur in st.alternatives:
-            a = menu.addAction(f"{'✓ ' if cur else '   '}{name}  ·  rota birim maliyeti {tl(cost)}")
-            a.setData(name)
-        chosen = menu.exec(pos)
+        if len(st.alternatives) < 2:
+            return
+        right = self.viewer.mapToGlobal(QPoint(self.viewer.width(), 0)).x() - 8
+        pop = AltPopup(st.alternatives, self, max_right=right, origin=pos + QPoint(10, 0))
+        pop.chosen.connect(self._choose_route)
+        pop.move(pos + QPoint(10, 0))
+        pop.show()
+        self._alt_popup = pop
+
+    def _choose_route(self, name: str):
         self.viewer.repaint_3d()
-        if chosen and chosen.data() and chosen.data() != (self.current_result().route.name):
-            self.route_name = chosen.data()
+        if name and name != self.current_result().route.name:
+            self.route_name = name
             self.select_route_row()
             self.status(f"Rota değiştirildi: {self.route_name}", 5000)
 

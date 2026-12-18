@@ -131,7 +131,7 @@ def sample_text() -> str:
 
 def default_pricebook() -> PriceBook:
     pb = parse_text(sample_text())
-    pb.source = "yerleşik örnek"
+    pb.source = "yerleşik fiyatlar (17.12.2026 piyasa araştırması)"
     return pb
 
 

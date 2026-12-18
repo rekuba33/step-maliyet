@@ -19,6 +19,8 @@ def num(x: float, d: int = 1) -> str:
 def _item(text, align_right=False, bold=False):
     it = QTableWidgetItem(str(text))
     it.setFlags(it.flags() & ~Qt.ItemIsEditable)
+    if len(str(text)) > 10:
+        it.setToolTip(str(text))   # dar sütunda kısalan metnin tamamı
     if align_right:
         it.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
     if bold:
