@@ -76,9 +76,10 @@ class SampleDialog(QDialog):
         self.setWindowTitle("Maliyet Girdisi Yap – Bilinen Parça")
         self.setMinimumWidth(480)
         form = QFormLayout(self)
-        info = QLabel("Gerçek maliyetini bildiğin bir parçanın STEP dosyasını ve birim maliyetini gir. "
-                      "Program kendi tahminini bununla karşılaştırıp tezgah katsayılarını ayarlar. "
-                      "Ne kadar çok farklı parça girersen tahmin o kadar iyileşir.")
+        info = QLabel("Gerçek maliyetini bildiğin bir parçanın STEP dosyasını, sipariş adedini ve tutarını gir "
+                      "(örn. 100 adet toplam 8000 $ ya da 2 adet toplam 2000 $). Program kendi tahminini bununla "
+                      "karşılaştırıp tezgah katsayılarını ayarlar. Farklı adetlerde örnekler girersen adet eğrisi "
+                      "(hazırlık payı) de öğrenilir.")
         info.setWordWrap(True)
         form.addRow(info)
         row = QWidget()
@@ -102,8 +103,27 @@ class SampleDialog(QDialog):
         self.qty.setRange(1, 10 ** 6)
         self.qty.setValue(10)
         form.addRow("Sipariş Adedi", self.qty)
-        self.cost = _dspin(0, 0, 1e9, 2, " TL")
-        form.addRow("Gerçek Birim Maliyet (TL)", self.cost)
+        self.cost = _dspin(0, 0, 1e9, 2, "")
+        self.cur = QComboBox()
+        for c in ("USD", "EUR", "TL"):
+            self.cur.addItem(c, c)
+        self.kind = QComboBox()
+        self.kind.addItem("Toplam Sipariş Tutarı", "toplam")
+        self.kind.addItem("Birim Fiyat", "birim")
+        crow = QWidget()
+        ch = QHBoxLayout(crow)
+        ch.setContentsMargins(0, 0, 0, 0)
+        ch.addWidget(self.cost, 1)
+        ch.addWidget(self.cur)
+        ch.addWidget(self.kind)
+        form.addRow("Gerçek Tutar", crow)
+        self.lbl_unit = QLabel("")
+        self.lbl_unit.setStyleSheet("color: palette(mid)")
+        form.addRow("", self.lbl_unit)
+        for wdg in (self.cost, self.qty):
+            wdg.valueChanged.connect(self._upd)
+        for wdg in (self.cur, self.kind):
+            wdg.currentIndexChanged.connect(self._upd)
         self.with_profit = QCheckBox("Bu rakam kâr dahil satış fiyatı (kâr oranı düşülsün)")
         form.addRow(self.with_profit)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
@@ -112,6 +132,18 @@ class SampleDialog(QDialog):
         bb.accepted.connect(self._ok)
         bb.rejected.connect(self.reject)
         form.addRow(bb)
+
+    def unit_amount(self) -> float:
+        v = self.cost.value()
+        return v / max(1, self.qty.value()) if self.kind.currentData() == "toplam" else v
+
+    def known_unit_tl(self, prices) -> float:
+        return prices.to_tl(self.unit_amount(), self.cur.currentData())
+
+    def _upd(self, *_):
+        u = self.unit_amount()
+        self.lbl_unit.setText(f"Birim: {u:,.2f} {self.cur.currentData()} / parça".replace(",", "X")
+                              .replace(".", ",").replace("X", "."))
 
     def _pick(self):
         p, _ = QFileDialog.getOpenFileName(self, "STEP dosyası seç", "", "STEP (*.step *.stp *.STEP *.STP)")

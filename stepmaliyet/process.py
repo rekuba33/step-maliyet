@@ -43,10 +43,27 @@ class Operation:
     minutes: float           # kesme süresi (dk/parça), boşta hareket dahil
     holes: list = field(default_factory=list)   # ilgili delik numaraları
     tool: str = ""                               # kullanılan takım(lar)
+    wear: list = field(default_factory=list)     # [(takım çapı mm, L/D, kesme payı 0-1)] aşınma/kırılma için
 
     def __post_init__(self):
         self.name = title(self.name)
         self.tool = title(self.tool)
+
+
+def ld_factor(ld: float) -> float:
+    """Uzun (ince) takımda kesme değerleri düşer: L/D <= 3 tam değer, üstünde (3/L/D)^1,5.
+    Örn. L/D 4 → %65, 5 → %46, 6 → %35, 8 → %23 (sehim L³ ile artar; üretici tablolarına yakın)."""
+    return 1.0 if ld <= 3 else (3.0 / ld) ** 1.5
+
+
+def _rest_minutes(d: float, r_from: float, L: float, mach: float) -> float:
+    """Köşede kalan malzemeyi d çaplı takımla, r_from yarıçaplı kavisten L derinliğe kadar alma süresi."""
+    f = ld_factor(L / max(d, 0.5))
+    ap = max(0.15, 0.5 * d * f)                       # her paso dalma derinliği
+    passes = math.ceil(L / ap)
+    path = max(1.0, (r_from - d / 2)) * math.pi + 4  # köşe kavisi + giriş/çıkış
+    feed = max(60.0, 250 * d * math.sqrt(mach) * f)  # mm/dk
+    return passes * path / feed + 0.05
 
 
 @dataclass
@@ -170,10 +187,15 @@ def _hole_ops(holes, machine: str, setup_no: int, mach: float, rapid: float,
             tool = f"Ø20 matkap + {mill(rough_d)}"
         else:
             tool = f"Ø{round(d, 1):g} matkap".replace(".", ",")
+        dd = min(d, 20.0)
+        dep = max(h.depth for h in hs)
+        wear = [(dd, dep / max(dd, 0.5), 0.75 if thread else 1.0)]
         if thread:
             tool += f" + {thread} kılavuz"
+            nom = _nominal(thread)
+            wear.append((nom, (hs[0].thread_len or dep) / max(nom, 0.5), 0.25))
         ops.append(Operation(machine, setup_no, name, f"{len(hs)} × {hs[0].label()}", t,
-                             holes=[h.id for h in hs], tool=tool))
+                             holes=[h.id for h in hs], tool=tool, wear=wear))
         tools.add(("punta", 0))
     return ops, tools
 
@@ -207,16 +229,16 @@ def _routes_rotational(G, R, m, params) -> list[Route]:
         ops = []
         face_area = 2 * math.pi * (dia / 2) ** 2 / 100
         ops.append(Operation(machine, 1, "Alın tornalama", "her iki uç",
-                             face_area / (c["face_a"] * math.sqrt(m)) * (1 + rapid) + 0.2, tool="Kaba torna kateri (CNMG)"))
+                             face_area / (c["face_a"] * math.sqrt(m)) * (1 + rapid) + 0.2, tool="Kaba torna kateri (CNMG)", wear=[(4, 1, 1.0)]))
         ops.append(Operation(machine, 1, "Kaba tornalama", f"{v_turn / 1000:.1f} cm³ talaş",
-                             v_turn / 1000 / (c["turn_q"] * m) * (1 + rapid), tool="Kaba torna kateri (CNMG)"))
+                             v_turn / 1000 / (c["turn_q"] * m) * (1 + rapid), tool="Kaba torna kateri (CNMG)", wear=[(4, 1, 1.0)]))
         ops.append(Operation(machine, 2, "İnce tornalama", f"{R.turn_area / 100:.1f} cm² yüzey",
-                             R.turn_area / 100 / (c["turn_a"] * math.sqrt(m)) * (1 + rapid), tool="Finiş kateri (VNMG)"))
+                             R.turn_area / 100 / (c["turn_a"] * math.sqrt(m)) * (1 + rapid), tool="Finiş kateri (VNMG)", wear=[(4, 1, 1.0)]))
         hops, tools = _hole_ops(coax, machine, 1, m, rapid, rough_d)
-        ops += [Operation(o.machine, o.setup_no, "Eksenel " + o.name, o.detail, o.minutes, o.holes, o.tool)
+        ops += [Operation(o.machine, o.setup_no, "Eksenel " + o.name, o.detail, o.minutes, o.holes, o.tool, o.wear)
                 for o in hops]
         ops.append(Operation(machine, 2, "Kesme / ayırma", f"Ø{dia:.0f}", (dia / 2) / (0.08 * min(
-            c["max_rpm"], 1000 * 120 * m / (math.pi * dia))) * 1.3, tool="Kesme bıçağı"))
+            c["max_rpm"], 1000 * 120 * m / (math.pi * dia))) * 1.3, tool="Kesme bıçağı", wear=[(4, 1, 1.0)]))
         n_tools = 4 + len(tools)
         return ops, n_tools
 
@@ -232,14 +254,17 @@ def _routes_rotational(G, R, m, params) -> list[Route]:
     ops, nt = turning_ops("CYTORNA")
     c = CAPS["CYTORNA"]
     hops, tools = _hole_ops(offaxis, "CYTORNA", 2, m, rapid, rough_d)
-    ops += [Operation(o.machine, o.setup_no, "Canlı Takım: " + o.name, o.detail, o.minutes, o.holes, o.tool)
+    ops += [Operation(o.machine, o.setup_no, "Canlı Takım: " + o.name, o.detail, o.minutes, o.holes, o.tool,
+                      o.wear)
             for o in hops]
     if v_mill > 0:
         ops.append(Operation("CYTORNA", 2, "Canlı takım frezeleme", f"{v_mill / 1000:.1f} cm³ (düz yüzey/kanal)",
-                             v_mill / 1000 / (c["rough_q"] * m) * (1 + rapid), tool=mill(rough_d)))
+                             v_mill / 1000 / (c["rough_q"] * m) * (1 + rapid), tool=mill(rough_d),
+                             wear=[(rough_d, 2, 1.0)]))
     if R.offaxis_area > 0:
         ops.append(Operation("CYTORNA", 2, "Canlı takım ince frezeleme", f"{R.offaxis_area / 100:.1f} cm²",
-                             R.offaxis_area / 100 / (c["finish_a"] * math.sqrt(m)) * (1 + rapid), tool=mill(fin_d)))
+                             R.offaxis_area / 100 / (c["finish_a"] * math.sqrt(m)) * (1 + rapid), tool=mill(fin_d),
+                             wear=[(fin_d, 2, 1.0)]))
     cy = Route("C-Y torna (tek tezgah)", ["CYTORNA"], {"CYTORNA": 2}, ops,
                {"CYTORNA": nt + len(tools) + (2 if v_mill > 0 else 0)})
     if R.angled_dirs:
@@ -254,10 +279,12 @@ def _routes_rotational(G, R, m, params) -> list[Route]:
     ops += hops
     if v_mill > 0:
         ops.append(Operation("DIK", 1, "Frezeleme (düz yüzey/kanal)", f"{v_mill / 1000:.1f} cm³",
-                             v_mill / 1000 / (d["rough_q"] * m) * (1 + rapid), tool=mill(rough_d)))
+                             v_mill / 1000 / (d["rough_q"] * m) * (1 + rapid), tool=mill(rough_d),
+                             wear=[(rough_d, 2, 1.0)]))
     if R.offaxis_area > 0:
         ops.append(Operation("DIK", 1, "İnce frezeleme", f"{R.offaxis_area / 100:.1f} cm²",
-                             R.offaxis_area / 100 / (d["finish_a"] * math.sqrt(m)) * (1 + rapid), tool=mill(fin_d)))
+                             R.offaxis_area / 100 / (d["finish_a"] * math.sqrt(m)) * (1 + rapid), tool=mill(fin_d),
+                             wear=[(fin_d, 2, 1.0)]))
     tm = Route("CNC torna + dik işleme", ["TORNA", "DIK"], {"TORNA": 2, "DIK": mill_setups}, ops,
                {"TORNA": nt, "DIK": len(tools) + (2 if v_mill > 0 else 0)})
     tm.special_clamps = len(R.angled_dirs)
@@ -281,6 +308,48 @@ def _routes_prismatic(G, R, m, params) -> list[Route]:
     n_angled = len(R.angled_dirs)
     n_side = len(R.side_dirs)
     rough_d, fin_d = mill_sizes(G, R, params)
+    ez = float(sorted(float(v) for v in R.extents)[0])
+    # küçük takımın inmesi gereken derinlik: Z'ye paralel iç köşelerin boyu (cep/duvar derinliği)
+    zc = [c for c in R.corners if parallel(c.direction, Z)]
+    reach = max((c.length for c in zc), default=0.0)
+    if reach == 0.0 and fin_d < rough_d:
+        reach = ez / 2                      # radyus kaynaklı küçük takım: yarım parça yüksekliği varsay
+    reach = min(reach, ez) if reach else 0.0
+    ld_rough = reach / rough_d if reach else ez / max(rough_d, 1) / 2
+    ld_fin = reach / fin_d if reach else ld_rough
+    f_fin = ld_factor(ld_fin)
+    # büyük takım / küçük takım oranı yüksek ve derinse: ara takımla kalan malzeme (rest) işleme
+    d_mid = None
+    if fin_d < rough_d and rough_d / fin_d >= 2.5 and ld_fin > 3:
+        target = math.sqrt(rough_d * fin_d)
+        d_mid = float(next((d for d in STD_MILLS if d <= target and d > fin_d), fin_d))
+        if d_mid <= fin_d:
+            d_mid = None
+
+    def rest_op(machine: str) -> Operation | None:
+        if fin_d >= rough_d or not zc:
+            return None
+        t = 0.0
+        r_from = rough_d / 2
+        tools = []
+        wear = []
+        if d_mid:
+            tm = sum(_rest_minutes(d_mid, r_from, c.length, m) for c in zc)
+            t += tm
+            r_from = d_mid / 2
+            tools.append(mill(d_mid))
+            wear.append((d_mid, reach / d_mid, 0.0))
+        tf = sum(_rest_minutes(fin_d, r_from, c.length, m) for c in zc)
+        t += tf
+        tools.append(mill(fin_d))
+        wear.append((fin_d, ld_fin, 0.0))
+        tot = max(t, 1e-9)
+        if d_mid:
+            wear[0] = (d_mid, reach / d_mid, tm / tot)
+        wear[-1] = (fin_d, ld_fin, tf / tot)
+        det = f"{len(zc)} köşe, {reach:.0f} mm derinlik, küçük takım L/D {ld_fin:.1f}".replace(".", ",")
+        return Operation(machine, 1, "Kalan malzeme (köşe) işleme", det, t * (1 + rapid),
+                         tool=" + ".join(tools), wear=wear)
 
     # delikleri erişim yönüne göre bağlamalara dağıt (1: üst, 2: alt, 3+: yan)
     def holes_by_setup(dirs_for_setup):
@@ -307,11 +376,19 @@ def _routes_prismatic(G, R, m, params) -> list[Route]:
             Operation(machine, 1, "Alın frezeleme", "üst + alt yüz",
                       face_area / 100 / (c["face_a"] * math.sqrt(m)) * (1 + rapid), tool=face_mill(R)),
             Operation(machine, 1, "Kaba boşaltma", f"{v_rough / 1000:.1f} cm³ talaş",
-                      v_rough / 1000 / (c["rough_q"] * m) * (1 + rapid), tool=mill(rough_d)),
+                      v_rough / 1000 / (c["rough_q"] * m) * (1 + rapid), tool=mill(rough_d),
+                      wear=[(rough_d, ld_rough, 1.0)]),
             Operation(machine, 1, "İnce kontur / yüzey", f"{finish_area / 100:.1f} cm²",
-                      finish_area / 100 / (c["finish_a"] * math.sqrt(m)) * (1 + rapid),
-                      tool=mill(fin_d) if fin_d == rough_d else f"{mill(rough_d)} + {mill(fin_d)}"),
+                      # yüzeyin ~%30'u küçük takımla; uzun takımda bu kısım yavaşlar
+                      finish_area / 100 / (c["finish_a"] * math.sqrt(m)) * (1 + rapid)
+                      * ((0.7 + 0.3 / f_fin) if fin_d < rough_d else 1.0 / ld_factor(ld_rough)),
+                      tool=mill(fin_d) if fin_d == rough_d else f"{mill(rough_d)} + {mill(fin_d)}",
+                      wear=[(rough_d, ld_rough, 1.0)] if fin_d == rough_d else
+                      [(rough_d, ld_rough, 0.7), (fin_d, ld_fin, 0.3)]),
         ]
+        ro = rest_op(machine)
+        if ro is not None:
+            ops.append(ro)
         if R.chamfer_length > 0:
             ops.append(Operation(machine, 1, "Pah kırma", f"{R.chamfer_length:.0f} mm kenar",
                                  R.chamfer_length / (600 * math.sqrt(m)) * (1 + rapid), tool="90° pah frezesi"))
@@ -325,7 +402,8 @@ def _routes_prismatic(G, R, m, params) -> list[Route]:
             ops += hops
             tools |= t
         r = Route(MACHINE_NAMES[machine], [machine], {machine: setups}, ops,
-                  {machine: 4 + len(tools) + (1 if R.freeform_area > 0 else 0)})
+                  {machine: 4 + len(tools) + (1 if R.freeform_area > 0 else 0)
+                   + ((2 if d_mid else 1) if ro is not None else 0)})
         if not five_axis and n_angled:
             r.special_clamps = n_angled
             r.notes.append(f"{n_angled} açılı yön için özel bağlama/aparat")

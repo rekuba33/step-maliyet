@@ -161,12 +161,18 @@ class PricesPanel(_Panel):
                ("Aynaya Bağlama Payı (mm)", "chuck_allowance"),
                ("Testere Payı (mm)", "saw_allowance"),
                ("Boşta Hareket Oranı", "rapid_ratio"),
-               ("Ölçüye Kesilmiş Plaka Kesim Farkı (0,10 = %10)", "plate_premium")]
+               ("Ölçüye Kesilmiş Plaka Kesim Farkı (0,10 = %10)", "plate_premium"),
+               ("Takım Fiyatı: Taban (USD)", "tool_base_usd"),
+               ("Takım Fiyatı: Çap Başına (USD/mm)", "tool_usd_per_mm"),
+               ("Takım Ömrü, L/D ≤ 3 (dk kesme)", "tool_life_min"),
+               ("Takım Kırılma Oranı (L/D 3'te, dk başına)", "break_rate"),
+               ("Parti Büyüklüğü: Hazırlık Tekrarı (adet, 0 = yok)", "batch_size")]
         t = self.tbl_params
         t.setRowCount(len(prm) + 1)
         for i, (lab, key) in enumerate(prm):
             t.setItem(i, 0, _item(lab))
-            t.setItem(i, 1, _item(num(getattr(p, key), 2), True))
+            v = getattr(p, key)
+            t.setItem(i, 1, _item(str(v) if isinstance(v, int) else num(v, 4 if key == "break_rate" else 2), True))
             t.setCellWidget(i, 2, self._edit_button(lambda _=False, k=key, l=lab: self.edit_param(k, l)))
         i = len(prm)
         t.setItem(i, 0, _item("Adet Tablosu"))
@@ -278,7 +284,10 @@ class PricesPanel(_Panel):
     def edit_param(self, key, label):
         d = FieldDialog("Parametre", [(key, label, getattr(self.settings.params, key), "float")], self)
         if d.exec():
-            setattr(self.settings.params, key, d.values()[key])
+            v = d.values()[key]
+            if isinstance(getattr(self.settings.params, key), int):
+                v = max(0, int(round(v)))
+            setattr(self.settings.params, key, v)
             self.win.prices_changed()
 
     def edit_quantities(self):
@@ -398,7 +407,7 @@ class CalibPanel(_Panel):
         t2 = self.tbl_factors
         t2.setRowCount(len(res.factors))
         for i, (m, k) in enumerate(res.factors.items()):
-            t2.setItem(i, 0, _item(MACHINE_NAMES.get(m, m)))
+            t2.setItem(i, 0, _item("Hazırlık (Adet Eğrisi)" if m == "_SETUP" else MACHINE_NAMES.get(m, m)))
             t2.setItem(i, 1, _item(num(k, 3), True))
         if res.n == 0:
             self.lbl_calib.setText("Henüz örnek yok. Optimize modu manuel değerlerle aynı sonucu verir.")
@@ -409,6 +418,7 @@ class CalibPanel(_Panel):
 
     def add_sample(self):
         d = SampleDialog(self.settings.prices.materials, self.settings.last_material, self)
+        d.cur.setCurrentIndex(max(0, d.cur.findData(self.settings.currency)))
         if not d.exec():
             return
         QApplication.setOverrideCursor(Qt.WaitCursor)
@@ -416,7 +426,7 @@ class CalibPanel(_Panel):
             pa = analyse_file(d.path.text(), self.settings)
             mat = d.material.currentData()
             ev = pa.evaluate(self.settings, mat, d.qty.value(), mode=MODE_MANUAL)
-            known = d.cost.value()
+            known = d.known_unit_tl(self.settings.prices)
             if d.with_profit.isChecked():
                 known = known / (1 + self.settings.prices.profit)
             s = calibration.sample_from_cost(d.name.text() or pa.name, d.path.text(), mat, d.qty.value(), known,

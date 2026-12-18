@@ -40,6 +40,12 @@ class Params:
     plate_mode: str = "otomatik"       # prizmatik ham: otomatik / standart (lama tablosu) / olcuye (kesilmiş plaka)
     plate_premium: float = 0.10        # ölçüye kesilmiş plaka için kg fiyatına ek (kesim ücreti), 0,10 = %10
     quantities: list[int] = field(default_factory=lambda: [1, 10, 50, 100])
+    # takım aşınması / kırılması (karbür parmak freze, matkap, kılavuz)
+    tool_base_usd: float = 8.0         # takım fiyatı = taban + çap × mm başı (USD)
+    tool_usd_per_mm: float = 4.0
+    tool_life_min: float = 120.0       # L/D <= 3 iken bir takımın kesme ömrü (dk)
+    break_rate: float = 0.002          # L/D 3'te kesme dakikası başına kırılma olasılığı (6 mm takım)
+    batch_size: int = 200              # bu adetten sonra hazırlık tekrarlanır (parti başına bağlama/sıfırlama)
 
 
 @dataclass
