@@ -82,6 +82,19 @@ class PriceBook:
             return amount * self.eur
         return amount
 
+    def from_tl(self, amount: float, cur: str) -> float:
+        """TL tutarı verilen para birimine çevir (TL, USD, EUR)."""
+        u = cur.upper()
+        if u.startswith("USD"):
+            return amount / self.usd if self.usd else amount
+        if u.startswith("EUR"):
+            return amount / self.eur if self.eur else amount
+        return amount
+
+    def convert(self, amount: float, src: str, dst: str) -> float:
+        """Tutarı bir para biriminden diğerine kurla çevir."""
+        return self.from_tl(self.to_tl(amount, src), dst)
+
     def material_tl_per_kg(self, code: str) -> float:
         m = self.materials[code]
         return self.to_tl(m.price, m.unit)

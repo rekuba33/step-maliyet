@@ -124,7 +124,7 @@ class MainWindow(QMainWindow):
             g.addAction(a)
             sub.addAction(a)
             self.lang_actions[code] = a
-        sub = m.addMenu("Görünüm")
+        sub = m.addMenu("Tema")
         g = QActionGroup(self)
         self.theme_actions = {}
         for code, name in theme.THEMES.items():

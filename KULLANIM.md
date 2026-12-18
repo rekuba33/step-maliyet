@@ -17,7 +17,7 @@ Her sürüm üç biçimde çıkar:
 | Menü | İçerik |
 |---|---|
 | **Dosya** | Yeni Maliyet Analizi (yeni sekme), STEP Aç, Maliyet Analizi Aç, Son Açılan Dosyalar, Kaydet, Farklı Kaydet, Rapor Oluştur, Toplu Rapor Oluştur, Sekmeyi Kapat, Çıkış |
-| **Ayarlar** | Maliyetler, Kalibrasyon (tüm parçalar için ortak), Rapor Çıktı Formatı (PDF / Excel), Para Birimi (TL / Euro / Dolar), Ayarları Kaydet |
+| **Ayarlar** | Maliyetler, Kalibrasyon (tüm parçalar için ortak), Rapor Çıktı Formatı (PDF / Excel), Para Birimi (TL / Euro / Dolar), Tema, Ayarları Kaydet |
 | **Görünüm** | Sığdır, Ön, Arka, Sol, Sağ, Üst, Alt, İzometrik |
 
 ### Birden fazla parça
@@ -32,7 +32,7 @@ Her sekmenin sağ altındaki **Rapor Oluştur** düğmesi seçili rotanın rapor
 
 ### Para birimi
 
-Hesaplar TL ile yapılır; tutarlar varsayılan olarak **Dolar** gösterilir, *Ayarlar → Para Birimi* ile TL veya Euro seçilebilir (kurlar Maliyetler penceresinde). Malzeme, tezgah ve ek gider fiyatlarını girerken her satırın **para birimini** (USD / EUR / TL) ayrıca seçebilirsiniz; örneğin alüminyumun kg fiyatını dolar olarak yazın, program kurdan çevirir.
+Hesaplar TL ile yapılır; tutarlar varsayılan olarak **Dolar** gösterilir, *Ayarlar → Para Birimi* ile TL veya Euro seçilebilir (kurlar Maliyetler penceresinde). Malzeme, tezgah ve ek gider fiyatlarını girerken her satırın **para birimini** (USD / EUR / TL) ayrıca seçebilirsiniz; örneğin alüminyumun kg fiyatını dolar olarak yazın, program kurdan çevirir. Maliyetler penceresindeki çevrilmiş sütun (ör. EUR/saat) seçili gösterim para birimindedir; **Değiştir** penceresinde para birimini değiştirince yazan tutar da kura göre çevrilir (1500 TL/saat → EUR seçilince 27,21).
 
 Yerleşik fiyatlar 17.12.2026 piyasa araştırmasıdır (kaynaklar örnek TXT dosyasının başında). Kendi tedarikçi fiyatlarınızla güncelleyin.
 
@@ -169,9 +169,9 @@ Kısayollar Ctrl yazımıyla gösterilir (Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S, 
 
 `RS-MAP-Kurulum-<sürüm>.exe` dosyasını çalıştırın. Sihirbazda kurulum klasörünü ve seçenekleri belirlersiniz: **Masaüstü simgesi oluştur**, **Başlat menüsüne ekle**, **.smaliyet dosyalarını RS MAP ile aç**. Yalnız kendi kullanıcınız için kurarsanız yönetici izni gerekmez. Kaldırmak için Başlat menüsündeki *RS MAP Kaldır* ya da Windows *Uygulamalar* listesi kullanılır; ayarlarınız (%APPDATA%\StepMaliyet) silinmez.
 
-## Görünüm (Açık / Koyu Tema)
+## Tema (Açık / Koyu)
 
-*Ayarlar → Görünüm* menüsünden **Açık Tema** ya da **Koyu Tema** seçilir. Seçim hemen kaydedilir, program bir sonraki açılışta aynı temayla başlar.
+*Ayarlar → Tema* menüsünden **Açık Tema** ya da **Koyu Tema** seçilir. Seçim hemen kaydedilir, program bir sonraki açılışta aynı temayla başlar.
 
 ## Açılış Ekranı
 

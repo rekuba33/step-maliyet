@@ -16,7 +16,7 @@ EXACT = {
     "Toplu Rapor Oluştur...": "Create Batch Report...", "Toplu Rapor Oluştur": "Create Batch Report",
     "Sekmeyi Kapat": "Close Tab", "Çıkış": "Exit", "Ayarlar": "Settings", "Maliyetler": "Costs",
     "Maliyetler...": "Costs...", "Kalibrasyon": "Calibration", "Kalibrasyon...": "Calibration...",
-    "Rapor Çıktı Formatı": "Report Output Format", "Para Birimi": "Currency", "Görünüm": "View",
+    "Rapor Çıktı Formatı": "Report Output Format", "Para Birimi": "Currency", "Görünüm": "View", "Tema": "Theme",
     "Ayarları Kaydet": "Save Settings", "Sığdır": "Fit", "Yardım": "Help", "Dil": "Language",
     "Türkçe": "Türkçe", "English": "English",
     "Ön": "Front", "Arka": "Back", "Sol": "Left", "Sağ": "Right", "Üst": "Top", "Alt": "Bottom",
@@ -428,7 +428,7 @@ TEMPLATES.update({
 
 EXACT.update({
     "Kalite Kontrol Saat Ücreti (USD/saat)": "Quality Control Hourly Rate (USD/h)",
-    "CMM Saat Ücreti (USD/saat)": "CMM Hourly Rate (USD/h)",
+    "CMM Saat Ücreti (EUR/saat)": "CMM Hourly Rate (EUR/h)",
     "El Aletiyle Ölçüm Oranı (1 = Her Parça)": "Hand-Gauge Inspection Rate (1 = Every Part)",
     "CMM Numune Oranı (İlk Parça Hariç)": "CMM Sampling Rate (Excluding First Article)",
     "Ölçüm ve Kontrol (El Aletleri)": "Inspection (Hand Gauges)",

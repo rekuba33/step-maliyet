@@ -24,7 +24,9 @@ class FieldDialog(QDialog):
     fields: [(anahtar, etiket, değer, tür)] ; tür: 'text', 'float', 'int', ('choice', [..])
     """
 
-    def __init__(self, title: str, fields: list, parent=None):
+    def __init__(self, title: str, fields: list, parent=None, convert=None):
+        """convert: (tutar_anahtarı, birim_anahtarı, fn(tutar, eski_birim, yeni_birim)); birim değişince
+        girilen tutar kura göre çevrilir (ör. 1500 TL/saat → EUR seçilince 27,21)."""
         super().__init__(parent)
         self.setWindowTitle(title)
         self.setMinimumWidth(380)
@@ -50,6 +52,25 @@ class FieldDialog(QDialog):
                 raise ValueError(kind)
             self._w[key] = w
             form.addRow(label, w)
+        if convert:
+            ak, ck, fn = convert
+            amt, cb = self._w[ak], self._w[ck]
+            base = {"v": amt.value(), "c": cb.currentText(), "busy": False}   # kullanıcının girdiği asıl tutar
+
+            def _typed(v):
+                if not base["busy"]:
+                    base["v"], base["c"] = v, cb.currentText()
+
+            def _conv(new):
+                if new and base["c"] and new != base["c"]:
+                    val = fn(base["v"], base["c"], new)
+                else:
+                    val = base["v"]
+                base["busy"] = True
+                amt.setValue(round(val, 4))
+                base["busy"] = False
+            amt.valueChanged.connect(_typed)
+            cb.currentTextChanged.connect(_conv)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.button(QDialogButtonBox.Ok).setText("Tamam")
         bb.button(QDialogButtonBox.Cancel).setText("Vazgeç")

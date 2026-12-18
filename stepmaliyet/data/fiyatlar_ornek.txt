@@ -18,7 +18,9 @@
 #    paslanmaz 304 mil Paslanmazsan 17.12.2026 (164,8 TL/kg); C45/4140
 #    mil Lamademir 2026 (~44,6 TL/kg); pirinç MS58 hurda 420 TL/kg'dan
 #    çubuk tahmini; tezgah saat ücretleri Türkmaksan 2026 aralıklarının
-#    ortası. Kaplama/ısıl işlem fiyatları için açık kaynak bulunamadı,
+#    ortası; 18.12.2026'dan itibaren CNC torna, C-Y torna, dik işleme ve
+#    5 eksen saat ücretleri bir firmanın güncel teklif listesinden (EUR).
+#    Kaplama/ısıl işlem fiyatları için açık kaynak bulunamadı,
 #    tahmindir. Kendi tedarikçi fiyatlarınızla güncelleyin.
 # ============================================================
 
@@ -47,11 +49,11 @@ PA6      ; Poliamid PA6           ; 1,14 ; 5,00 ; USD/kg ; 4,00
 
 [TEZGAH]
 # kod ; ad ; saat ücreti ; birim (TL/saat, USD/saat, EUR/saat) ; hazırlık dk/iş ; bağlama dk/bağlama ; atölye katsayısı
-TORNA    ; CNC Torna               ; 1250 ; TL/saat ; 45 ; 2 ; 1,0
-CYTORNA  ; C-Y Eksen Torna         ; 1800 ; TL/saat ; 60 ; 2 ; 1,0
-DIK      ; Dik İşleme              ; 1500 ; TL/saat ; 60 ; 4 ; 1,0
-FREZE    ; Freze                   ; 850  ; TL/saat ; 30 ; 5 ; 1,0
-BESEKSEN ; 5 Eksen İşleme Merkezi  ; 4000 ; TL/saat ; 90 ; 5 ; 1,0
+TORNA    ; CNC Torna               ; 21   ; EUR/saat ; 45 ; 2 ; 1,0
+CYTORNA  ; C-Y Eksen Torna         ; 35   ; EUR/saat ; 60 ; 2 ; 1,0
+DIK      ; Dik İşleme              ; 28   ; EUR/saat ; 60 ; 4 ; 1,0
+FREZE    ; Freze                   ; 850  ; TL/saat  ; 30 ; 5 ; 1,0
+BESEKSEN ; 5 Eksen İşleme Merkezi  ; 42   ; EUR/saat ; 90 ; 5 ; 1,0
 
 [STOK_OLCULERI]
 # standart çubuk çapları (mm) ve lama/plaka kalınlıkları (mm)

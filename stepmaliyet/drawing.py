@@ -540,7 +540,7 @@ def quality_cost(qp: QualityPlan, qty: int, params, prices, machine_tl_h: float)
     qty = max(1, int(qty))
     out = []
     qc_tl_h = prices.to_tl(params.qc_usd_h, "USD")
-    cmm_tl_h = prices.to_tl(params.cmm_usd_h, "USD")
+    cmm_tl_h = prices.to_tl(params.cmm_eur_h, "EUR")
     n_hand = inspected_count(qty, params.hand_rate)
     n_cmm = inspected_count(qty, params.cmm_rate)
     hand = qp.hand_sec / 3600 * qc_tl_h * n_hand / qty

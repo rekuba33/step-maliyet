@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QGroupBox, QHBoxLayout, QLabel, QMessageBox,
-                               QPushButton, QScrollArea, QTabWidget, QVBoxLayout, QWidget)
+                               QPushButton, QScrollArea, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
 from .. import calibration, prices as pricemod, settings as setmod
 from ..analysis import analyse_file
@@ -130,10 +130,13 @@ class PricesPanel(_Panel):
             t.setItem(i, 1, _item(val, True))
             t.setCellWidget(i, 2, self._edit_button(lambda _=False, k=key, l=lab, kd=kind: self.edit_general(k, l, kd)))
 
+        cur = self.settings.currency
+        self.tbl_mat.setHorizontalHeaderItem(3, QTableWidgetItem(f"{cur}/kg"))
+        self.tbl_mach.setHorizontalHeaderItem(3, QTableWidgetItem(f"{cur}/saat"))
         t = self.tbl_mat
         t.setRowCount(len(pb.materials))
         for i, m in enumerate(pb.materials.values()):
-            vals = [m.code, m.name, f"{num(m.price, 2)} {m.unit}", num(pb.material_tl_per_kg(m.code), 2),
+            vals = [m.code, m.name, f"{num(m.price, 2)} {m.unit}", num(pb.from_tl(pb.material_tl_per_kg(m.code), cur), 2),
                     num(m.density, 2), num(m.machinability, 2)]
             for j, val in enumerate(vals):
                 t.setItem(i, j, _item(val, j >= 2))
@@ -142,7 +145,7 @@ class PricesPanel(_Panel):
         t = self.tbl_mach
         t.setRowCount(len(pb.machines))
         for i, m in enumerate(pb.machines.values()):
-            vals = [m.code, m.name, f"{num(m.rate, 2)} {m.unit}", num(pb.machine_tl_per_hour(m.code), 2),
+            vals = [m.code, m.name, f"{num(m.rate, 2)} {m.unit}", num(pb.from_tl(pb.machine_tl_per_hour(m.code), cur), 2),
                     num(m.setup_min, 0), num(m.clamp_min, 1), num(m.factor, 2)]
             for j, val in enumerate(vals):
                 t.setItem(i, j, _item(val, j >= 2))
@@ -169,7 +172,7 @@ class PricesPanel(_Panel):
                ("Takım Kırılma Oranı (L/D 3'te, dk başına)", "break_rate"),
                ("Parti Büyüklüğü: Hazırlık Tekrarı (adet, 0 = yok)", "batch_size"),
                ("Kalite Kontrol Saat Ücreti (USD/saat)", "qc_usd_h"),
-               ("CMM Saat Ücreti (USD/saat)", "cmm_usd_h"),
+               ("CMM Saat Ücreti (EUR/saat)", "cmm_eur_h"),
                ("El Aletiyle Ölçüm Oranı (1 = Her Parça)", "hand_rate"),
                ("CMM Numune Oranı (İlk Parça Hariç)", "cmm_rate")]
         t = self.tbl_params
@@ -224,7 +227,7 @@ class PricesPanel(_Panel):
                                     ("cur", "Fiyatın Para Birimi", _cur(m.unit), ("choice", CURS)),
                                     ("density", "Yoğunluk (g/cm³)", m.density, "float"),
                                     ("machinability", "İşlenebilirlik (1,0 = otomat çeliği)", m.machinability,
-                                     "float")], self)
+                                     "float")], self, convert=("price", "cur", pb.convert))
         if d.exec():
             v = d.values()
             new = v["code"].upper() or code
@@ -247,7 +250,8 @@ class PricesPanel(_Panel):
                                    ("cur", "Ücretin Para Birimi", _cur(m.unit), ("choice", CURS)),
                                    ("setup_min", "Hazırlık (dk, bağlama başına, iş başı)", m.setup_min, "float"),
                                    ("clamp_min", "Bağlama/sökme (dk, parça başı)", m.clamp_min, "float"),
-                                   ("factor", "Atölye katsayısı (süre çarpanı)", m.factor, "float")], self)
+                                   ("factor", "Atölye katsayısı (süre çarpanı)", m.factor, "float")], self,
+                        convert=("rate", "cur", pb.convert))
         if d.exec():
             v = d.values()
             new = v["code"].upper() or code
@@ -272,7 +276,7 @@ class PricesPanel(_Panel):
                                      ("amount", "Tutar", e.amount, "float"),
                                      ("cur", "Para Birimi", _cur(e.unit), ("choice", CURS)),
                                      ("basis", "Hesap Esası", _basis(e.unit), ("choice", ["adet", "kg", "dm2"]))],
-                        self)
+                        self, convert=("amount", "cur", pb.convert))
         if d.exec():
             v = d.values()
             new = v["code"].upper() or code

@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .prices import PriceBook, default_pricebook
 
-SETTINGS_VERSION = 2
+SETTINGS_VERSION = 3
 MODE_MANUAL = "manuel"      # manuel girilen / txt'den okunan fiyat ve katsayılar
 MODE_OPTIMIZED = "optimize"  # kalibrasyon örneklerinden öğrenilen katsayılar
 
@@ -47,7 +47,7 @@ class Params:
     break_rate: float = 0.002          # L/D 3'te kesme dakikası başına kırılma olasılığı (6 mm takım)
     batch_size: int = 200              # bu adetten sonra hazırlık tekrarlanır (parti başına bağlama/sıfırlama)
     qc_usd_h: float = 25.0             # kalite kontrol (el aletleri) saat ücreti
-    cmm_usd_h: float = 60.0            # CMM saat ücreti (operatör dahil)
+    cmm_eur_h: float = 28.0            # CMM saat ücreti (operatör dahil, EUR; firma listesi 18.12.2026)
     hand_rate: float = 1.0             # toleranslı ölçülerin el aletiyle ölçülme oranı (1 = her parça)
     cmm_rate: float = 0.2              # CMM numune oranı (ilk parça her zaman ölçülür)
 
@@ -88,6 +88,8 @@ class Settings:
         if d.get("version", 1) < 2:
             s.currency = "USD"   # 0.3: varsayılan gösterim para birimi dolar
             _update_old_defaults(s.prices)
+        if d.get("version", 1) < 3:
+            _update_machine_rates(s.prices)
         s.report_format = d.get("report_format", "pdf")
         s.theme = d.get("theme", "acik")
         s.language = d.get("language", "tr") if d.get("language") in ("tr", "en") else "tr"
@@ -102,6 +104,18 @@ _OLD = {"usd": 35.0, "eur": 37.0,
         "machines": {"TORNA": 900, "CYTORNA": 1400, "DIK": 1100, "FREZE": 700, "BESEKSEN": 2500},
         "extras": {"KESKIN_KOSE": 350, "CAPAK": 15, "ELOKSAL": 40, "GALVANIZ": 25, "ISIL": 30, "ALODIN": 30,
                    "PASIVASYON": 20}}
+
+
+# 0.7.2'ye kadarki yerleşik saat ücretleri: kullanıcı değiştirmediyse firma listesindeki EUR değerlere geçer
+_OLD_RATES = {"TORNA": 1250, "CYTORNA": 1800, "DIK": 1500, "BESEKSEN": 4000}
+
+
+def _update_machine_rates(pb: PriceBook):
+    new = default_pricebook().machines
+    for code, old in _OLD_RATES.items():
+        m = pb.machines.get(code)
+        if m is not None and code in new and m.unit == "TL/saat" and abs(m.rate - old) < 1e-9:
+            m.rate, m.unit = new[code].rate, new[code].unit
 
 
 def _update_old_defaults(pb: PriceBook):
