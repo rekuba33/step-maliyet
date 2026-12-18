@@ -215,9 +215,12 @@ class MainWindow(QMainWindow):
                 self._open_project_path(path)
             elif path.lower().endswith(".pdf"):
                 p = self.page or self._target_page()
-                p.on_file_chosen("pdf", path)
+                if not p.stage_file("pdf", path):
+                    p.on_file_chosen("pdf", path)
             else:
-                self._target_page().load(path)
+                p = self._target_page()
+                if not p.stage_file("step", path):
+                    p.load(path)
 
     # ------------------------------------------------------------ son dosyalar
     def _last_dir(self) -> str:

@@ -206,3 +206,34 @@ def test_parse_messy_pdf_text():
     texts = [t.text for t in tols]
     assert "Ø12 H7" in texts and "45 ±0,1" in texts
     assert all(t.band is None or t.band < 1 for t in tols)
+
+
+def test_drop_cards_wait_then_open_both():
+    """Giriş kartı: dosya hemen açılmaz; ikisi de yüklenince birlikte açılır, tikle tek başına açılır."""
+    import time
+    app = _app()
+    from stepmaliyet.gui.main_window import MainWindow
+    w = MainWindow()
+    p = w.page
+    dz = p.viewer.drop
+
+    def wait(cond, t=5):
+        end = time.time() + t
+        while time.time() < end and not cond():
+            app.processEvents()
+            time.sleep(0.01)
+
+    assert p.stage_file("step", str(DATA.joinpath("ornek_cepli_blok.step")))
+    wait(lambda: dz.cards["step"].ready)
+    assert getattr(p, "shape", None) is None and not dz.cards["step"].btn.isHidden()   # bekliyor, tik çıktı
+    assert p.stage_file("pdf", str(DATA.joinpath("ornek_cepli_blok.pdf")))
+    wait(lambda: getattr(p, "shape", None) is not None)
+    assert p.shape is not None and p.drawing_panel.dr is not None and dz.isHidden()
+    # ikinci sekme: yalnız STEP, tikle aç
+    p2 = w.new_analysis()
+    assert p2.stage_file("step", str(DATA.joinpath("ornek_cepli_blok.step")))
+    wait(lambda: p2.viewer.drop.cards["step"].ready)
+    p2.viewer.drop.cards["step"].btn.click()
+    assert p2.shape is not None and p2.drawing_panel.dr is None
+    w.dirty = False
+    w.close()

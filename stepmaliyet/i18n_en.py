@@ -509,3 +509,10 @@ TEMPLATES.update({
     "Genel tolerans: {}. Ölçüm aleti tolerans aralığına ve geometrik tolerans türüne göre seçilmiştir; CMM ölçümü ilk parçada tam, sonra numune oranında maliyete eklenmiştir.":
         "General tolerance: {}. Inspection tools are chosen by tolerance band and geometric tolerance type; CMM inspection is costed in full for the first article, then at the sampling rate.",
 })
+
+EXACT.update({
+    "Aç": "Open", "Diğer dosyayı beklemeden aç": "Open without waiting for the other file",
+    "Yükleniyor...": "Loading...", "Açıldı": "Opened",
+    "Hazır · diğer dosyayı da ekleyebilirsiniz": "Ready · you can add the other file too",
+    "Tema": "Theme", "CMM Saat Ücreti (EUR/saat)": "CMM Hourly Rate (EUR/h)",
+})

@@ -27,23 +27,67 @@ METHOD_COLORS = {"kumpas": "#1f9d55", "mikrometre": "#2f6fd6", "ic_mikrometre": 
 
 
 # ====================================================================== sürükle-bırak kartları
+_ICON_CACHE: dict = {}
+
+
+def _drop_icon(kind: str) -> QPixmap:
+    if kind not in _ICON_CACHE:
+        from importlib import resources
+        pm = QPixmap()
+        try:
+            pm.load(str(resources.files("stepmaliyet.data.icons").joinpath(f"drop_{kind}.png")))
+        except Exception:  # noqa: BLE001
+            pass
+        _ICON_CACHE[kind] = pm
+    return _ICON_CACHE[kind]
+
+
 class DropCard(QFrame):
-    """Görselli kart: dosya sürükle ya da tıklayıp seç."""
+    """Görselli kart: dosya sürükle ya da tıklayıp seç. Dosya gelince hemen açılmaz: ikonun altında
+    yükleme çizgisi dolar, sonra yeşil tikli düğme çıkar (diğer dosyayı beklemeden açmak için)."""
     chosen = Signal(str, str)        # tür (step/pdf), yol
+    go = Signal()                    # yeşil tike basıldı
+
+    W, H = 280, 300
 
     def __init__(self, kind: str, parent=None):
         super().__init__(parent)
         self.kind = kind
         self.setAcceptDrops(True)
         self.setCursor(Qt.PointingHandCursor)
-        self.setFixedSize(270, 250)
+        self.setFixedSize(self.W, self.H)
         self._hot = False
         self._drag = False
+        self.path: str | None = None
+        self.progress = 0.0
+        self.opened = False
         self.setToolTip(_t("Dosyayı buraya sürükleyin ya da tıklayıp seçin"))
+        from PySide6.QtCore import QVariantAnimation
+        self.anim = QVariantAnimation(self)
+        self.anim.setStartValue(0.0)
+        self.anim.setEndValue(1.0)
+        self.anim.setDuration(900)
+        self.anim.valueChanged.connect(self._tick)
+        self.anim.finished.connect(self._loaded)
+        self.btn = QPushButton("✓  " + _t("Aç"), self)
+        self.btn.setCursor(Qt.PointingHandCursor)
+        self.btn.setToolTip(_t("Diğer dosyayı beklemeden aç"))
+        self.btn.setStyleSheet("QPushButton { background:#1f9d55; color:white; border:none; border-radius:17px; "
+                               "font-weight:bold; font-size:13px; padding:0 18px; }"
+                               "QPushButton:hover { background:#23b462; }")
+        self.btn.setFixedHeight(34)
+        self.btn.adjustSize()
+        self.btn.setMinimumWidth(110)
+        self.btn.clicked.connect(self.go)
+        self.btn.hide()
 
     @property
     def exts(self):
         return STEP_EXT if self.kind == "step" else PDF_EXT
+
+    @property
+    def ready(self) -> bool:
+        return self.path is not None and self.progress >= 1.0
 
     def title(self):
         return "STEP Dosyasını Sürükleyin" if self.kind == "step" else "Teknik Resmi (PDF) Sürükleyin"
@@ -51,6 +95,35 @@ class DropCard(QFrame):
     def subtitle(self):
         return ("Katı model: .step / .stp" if self.kind == "step"
                 else "İsteğe bağlı: toleranslara göre maliyet")
+
+    # --- yükleme
+    def stage(self, path: str):
+        """Dosyayı kabul et: çizgi dolar, sonra tik çıkar."""
+        self.path, self.opened, self.progress = path, False, 0.0
+        self.btn.hide()
+        self.anim.stop()
+        self.anim.start()
+        self.update()
+
+    def _tick(self, v):
+        self.progress = float(v)
+        self.update()
+
+    def _loaded(self):
+        self.progress = 1.0
+        if not self.opened:
+            self._place_btn()
+            self.btn.show()
+        self.update()
+        self.chosen.emit(self.kind, self.path)
+
+    def mark_opened(self):
+        self.opened = True
+        self.btn.hide()
+        self.update()
+
+    def _place_btn(self):
+        self.btn.move((self.width() - self.btn.width()) // 2, self.height() - self.btn.height() - 14)
 
     # --- olaylar
     def enterEvent(self, e):  # noqa: N802
@@ -88,7 +161,7 @@ class DropCard(QFrame):
         self.update()
         if p:
             e.acceptProposedAction()
-            self.chosen.emit(self.kind, p)
+            self.stage(p)
 
     def mouseReleaseEvent(self, e):  # noqa: N802
         if e.button() != Qt.LeftButton:
@@ -98,87 +171,83 @@ class DropCard(QFrame):
         else:
             p, _ = QFileDialog.getOpenFileName(self, "Teknik Resim Aç", "", "PDF (*.pdf *.PDF)")
         if p:
-            self.chosen.emit(self.kind, p)
+            self.stage(p)
 
     # --- çizim
     def paintEvent(self, e):  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
         r = QRectF(self.rect()).adjusted(2, 2, -2, -2)
         acc = theme.c("accent")
-        bg = theme.c("box")
-        if self._drag:
-            bg = theme.c("box_sel")
+        ok = QColor("#1f9d55")
+        bg = theme.c("box_sel") if self._drag else theme.c("box")
         path = QPainterPath()
         path.addRoundedRect(r, 14, 14)
         p.fillPath(path, bg)
-        pen = QPen(acc if (self._hot or self._drag) else theme.c("edge"), 2.2 if self._drag else 1.4)
-        pen.setStyle(Qt.SolidLine if self._drag else Qt.DashLine)
+        loaded = self.path is not None
+        col = ok if (loaded and self.progress >= 1.0) else (acc if (self._hot or self._drag or loaded)
+                                                              else theme.c("edge"))
+        pen = QPen(col, 2.2 if (self._drag or loaded) else 1.4)
+        pen.setStyle(Qt.SolidLine if (self._drag or loaded) else Qt.DashLine)
         p.setPen(pen)
         p.drawPath(path)
-        cx, top = r.center().x(), r.top() + 26
-        if self.kind == "step":
-            self._cube(p, QPointF(cx, top + 48), 40, acc)
-        else:
-            self._sheet(p, QPointF(cx, top + 48), acc)
+        # ikon
+        top = r.top() + 16
+        icon = QRectF(r.left() + 40, top, r.width() - 80, 118)
+        pm = _drop_icon(self.kind)
+        if not pm.isNull():
+            sz = pm.size().scaled(int(icon.width()), int(icon.height()), Qt.KeepAspectRatio)
+            tr = QRectF(icon.center().x() - sz.width() / 2, icon.center().y() - sz.height() / 2,
+                        sz.width(), sz.height())
+            p.drawPixmap(tr, pm, QRectF(pm.rect()))
+        # yükleme çizgisi
+        y = icon.bottom() + 10
+        if loaded:
+            bar = QRectF(r.left() + 40, y, r.width() - 80, 6)
+            bp = QPainterPath()
+            bp.addRoundedRect(bar, 3, 3)
+            p.fillPath(bp, theme.c("edge"))
+            fill = QRectF(bar.left(), bar.top(), bar.width() * max(0.0, min(1.0, self.progress)), bar.height())
+            fp = QPainterPath()
+            fp.addRoundedRect(fill, 3, 3)
+            p.fillPath(fp, ok if self.progress >= 1.0 else acc)
+        y += 16
         f = QFont(self.font())
         f.setPointSize(11)
         f.setBold(True)
         p.setFont(f)
         p.setPen(theme.c("ink"))
-        p.drawText(QRectF(r.left() + 10, top + 108, r.width() - 20, 44), Qt.AlignHCenter | Qt.TextWordWrap,
-                   _t(self.title()))
+        if loaded:
+            name = Path(self.path).name
+            name = p.fontMetrics().elidedText(name, Qt.ElideMiddle, int(r.width() - 24))
+            p.drawText(QRectF(r.left() + 12, y, r.width() - 24, 24), Qt.AlignHCenter, name)
+        else:
+            p.drawText(QRectF(r.left() + 10, y, r.width() - 20, 44), Qt.AlignHCenter | Qt.TextWordWrap,
+                       _t(self.title()))
         f.setPointSize(9)
         f.setBold(False)
         p.setFont(f)
         p.setPen(theme.c("quiet"))
-        p.drawText(QRectF(r.left() + 12, top + 150, r.width() - 24, 56), Qt.AlignHCenter | Qt.TextWordWrap,
-                   _t(self.subtitle()) + "\n" + _t("ya da tıklayıp seçin"))
+        if loaded:
+            if self.progress < 1.0:
+                sub = _t("Yükleniyor...")
+            elif self.opened:
+                sub = "✓ " + _t("Açıldı")
+            else:
+                sub = _t("Hazır · diğer dosyayı da ekleyebilirsiniz")
+            p.drawText(QRectF(r.left() + 12, y + 24, r.width() - 24, 40), Qt.AlignHCenter | Qt.TextWordWrap, sub)
+        else:
+            p.drawText(QRectF(r.left() + 12, y + 40, r.width() - 24, 56), Qt.AlignHCenter | Qt.TextWordWrap,
+                       _t(self.subtitle()) + "\n" + _t("ya da tıklayıp seçin"))
         p.end()
-
-    @staticmethod
-    def _cube(p, c, s, acc):
-        """İzometrik küp (katı model simgesi)."""
-        dx, dy = s * 0.87, s * 0.5
-        top = [QPointF(c.x(), c.y() - s), QPointF(c.x() + dx, c.y() - s + dy), QPointF(c.x(), c.y() - s + 2 * dy),
-               QPointF(c.x() - dx, c.y() - s + dy)]
-        left = [top[3], top[2], QPointF(top[2].x(), top[2].y() + s), QPointF(top[3].x(), top[3].y() + s)]
-        right = [top[2], top[1], QPointF(top[1].x(), top[1].y() + s), QPointF(top[2].x(), top[2].y() + s)]
-        for pts, col in ((top, acc.lighter(160)), (left, acc), (right, acc.darker(130))):
-            path = QPainterPath(pts[0])
-            for q in pts[1:]:
-                path.lineTo(q)
-            path.closeSubpath()
-            p.fillPath(path, col)
-            p.setPen(QPen(acc.darker(170), 1.4))
-            p.drawPath(path)
-
-    @staticmethod
-    def _sheet(p, c, acc):
-        """Teknik resim kağıdı: çerçeve, iki görünüş, ölçü çizgisi."""
-        w, h = 84, 62
-        r = QRectF(c.x() - w / 2, c.y() - h / 2 - 8, w, h)
-        p.setPen(QPen(acc.darker(150), 1.6))
-        p.setBrush(QColor(255, 255, 255))
-        p.drawRect(r)
-        p.setBrush(Qt.NoBrush)
-        p.setPen(QPen(acc, 1.6))
-        p.drawRect(QRectF(r.left() + 10, r.top() + 14, 30, 22))
-        p.drawRect(QRectF(r.left() + 48, r.top() + 14, 22, 22))
-        p.setPen(QPen(acc.darker(130), 1.0))
-        p.drawLine(QPointF(r.left() + 10, r.top() + 8), QPointF(r.left() + 40, r.top() + 8))
-        p.drawRect(QRectF(r.right() - 30, r.bottom() - 12, 26, 9))
-        f = QFont()
-        f.setPointSize(7)
-        f.setBold(True)
-        p.setFont(f)
-        p.setPen(QColor(208, 52, 44))
-        p.drawText(QRectF(r.left() + 6, r.bottom() - 15, 40, 12), Qt.AlignLeft, "±0,02")
 
 
 class DropZone(QWidget):
-    """Boş ekran katmanı: STEP ve/veya teknik resim kartları."""
-    chosen = Signal(str, str)
+    """Boş ekran katmanı: STEP ve teknik resim kartları. Dosyalar hemen açılmaz; ikisi de yüklenince ya da
+    kartlardan birinin yeşil tikine basılınca açılır (open_files)."""
+    chosen = Signal(str, str)              # tek dosya kabul edildi (bilgi)
+    open_files = Signal(str, str)          # STEP yolu, PDF yolu ("" = yok)
 
     def __init__(self, kinds=("step", "pdf"), heading="Başlamak İçin Dosya Sürükleyin", parent=None):
         super().__init__(parent)
@@ -195,13 +264,14 @@ class DropZone(QWidget):
         v.addSpacing(14)
         h = QHBoxLayout()
         h.addStretch(1)
-        self.cards = []
+        self.cards = {}
         for k in kinds:
             c = DropCard(k, self)
-            c.chosen.connect(self.chosen)
+            c.chosen.connect(self._staged)
+            c.go.connect(self._go)
             h.addWidget(c)
             h.addSpacing(18)
-            self.cards.append(c)
+            self.cards[k] = c
         h.addStretch(1)
         v.addLayout(h)
         v.addSpacing(10)
@@ -210,6 +280,27 @@ class DropZone(QWidget):
         theme.style(self.hint, "color:{muted}")
         v.addWidget(self.hint)
         v.addStretch(2)
+
+    def stage(self, kind: str, path: str):
+        """Pencereye bırakılan dosyayı ilgili karta yükle."""
+        c = self.cards.get(kind)
+        if c is not None:
+            c.stage(path)
+
+    def _staged(self, kind, path):
+        self.chosen.emit(kind, path)
+        pend = [c for c in self.cards.values() if c.path and not c.opened]
+        if len(self.cards) > 1 and all(c.ready for c in self.cards.values()) and pend:
+            self._go()                       # iki dosya da hazır: beklemeden aç
+
+    def _go(self):
+        pend = {k: c for k, c in self.cards.items() if c.ready and not c.opened}
+        if not pend:
+            return
+        for c in pend.values():
+            c.mark_opened()
+        self.open_files.emit(pend["step"].path if "step" in pend else "",
+                             pend["pdf"].path if "pdf" in pend else "")
 
     def paintEvent(self, e):  # noqa: N802
         p = QPainter(self)

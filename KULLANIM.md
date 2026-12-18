@@ -38,7 +38,7 @@ Yerleşik fiyatlar 17.12.2026 piyasa araştırmasıdır (kaynaklar örnek TXT do
 
 ## Bir parçanın maliyeti
 
-1. **STEP Aç** (Ctrl+O) ya da dosyayı pencereye sürükleyin.
+1. **STEP Aç** (Ctrl+O) ya da dosyayı boş ekrandaki karta (veya pencereye) sürükleyin. Karta gelen dosya hemen açılmaz: ikonun altındaki çizgi dolar ve yeşil tikli **Aç** düğmesi çıkar. Teknik resmi de eklemek isterseniz diğer karta bırakın, ikisi de yüklenince birlikte açılır; beklemek istemezseniz **Aç**a basın.
 2. STEP açılınca 3B ekranda yalnız model görünür; analiz henüz yapılmaz. Dosyada birden çok katı (montaj) varsa önce **Katı Seçimi** penceresi açılır: ürün ağacında her katının yanında onay kutusu vardır (hepsi seçili gelir), **Hepsini Seç** / **Hepsini Kaldır** düğmeleri vardır; Tamam'a basınca yalnız seçili katılar kalır.
 3. **Malzeme** (varsayılan Alüminyum 6061), **Adet** ve gerekiyorsa **Ek İşlemler**i (Eloksal Kaplama, Galvaniz, Isıl İşlem, Alodin Kaplama, Pasivasyon) seçin, sonra sağ alttaki **Analiz Et**'e basın. Analizden önce **Rapor Oluştur** gri ve kapalıdır.
 4. **Hesap Modu**:

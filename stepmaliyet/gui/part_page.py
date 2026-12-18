@@ -227,7 +227,7 @@ class PartPage(QWidget):
         self.subtabs.addTab(split, "Katı Model")
         self.subtabs.addTab(self.drawing_panel, "Teknik Resim")
         lay.addWidget(self.subtabs)
-        self.viewer.drop.chosen.connect(self.on_file_chosen)
+        self.viewer.drop.open_files.connect(self.open_pair)
         self.refresh_choices()
         self.update_report_button()
 
@@ -974,6 +974,24 @@ class PartPage(QWidget):
                 self.subtabs.setCurrentWidget(self.drawing_panel)
         else:
             self.load(path)
+
+    def open_pair(self, step: str, pdf: str):
+        """Giriş kartlarından: önce teknik resim (analiz toleransları kullansın), sonra STEP açılır."""
+        if pdf:
+            ok = self.drawing_panel.load(pdf)
+            if ok and not step and self.part is None:
+                self.subtabs.setCurrentWidget(self.drawing_panel)
+        if step:
+            self.subtabs.setCurrentIndex(0)
+            self.load(step)
+
+    def stage_file(self, kind: str, path: str) -> bool:
+        """Pencereye bırakılan dosya: parça henüz açılmadıysa giriş kartına yüklenir (hemen açılmaz)."""
+        if self.part is None and not self.viewer.drop.isHidden():
+            self.subtabs.setCurrentIndex(0)
+            self.viewer.drop.stage(kind, path)
+            return True
+        return False
 
     def _drawing_tab_text(self):
         dr = self.drawing_panel.dr
