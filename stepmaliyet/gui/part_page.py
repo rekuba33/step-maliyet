@@ -727,6 +727,7 @@ class PartPage(QWidget):
         right = self.viewer.mapToGlobal(QPoint(self.viewer.width(), 0)).x() - 8
         pop = AltPopup(st.alternatives, self, max_right=right, origin=pos + QPoint(10, 0))
         pop.chosen.connect(self._choose_route)
+        pop.scroll_target = self.viewer.tree
         pop.move(pos + QPoint(10, 0))
         pop.show()
         self._alt_popup = pop

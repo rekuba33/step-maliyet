@@ -195,3 +195,14 @@ def test_gui_drop_zone_drawing_tab_and_theme():
     assert img.pixelColor(img.width() // 2, 3).lightness() > 200
     w.dirty = False
     w.close()
+
+
+def test_parse_messy_pdf_text():
+    """Gerçek resimlerdeki satır sonları ve tireler okumayı bozmamalı (\"-\\r\\n3\" hatası)."""
+    from stepmaliyet import drawing as D
+    txt = ("SHEET 1 OF 2 -\r\n3\r\nREV -\r\n12 - \r\n4\r\nDATE 18-12-2026\r\nØ12 H7\r\n"
+           "45 ±0,1\r\n30 +0,2\r\n-0,1\r\nSCALE 1:2\r\n- \r\n+\r\n")
+    tols, _ = D.parse_text(txt)
+    texts = [t.text for t in tols]
+    assert "Ø12 H7" in texts and "45 ±0,1" in texts
+    assert all(t.band is None or t.band < 1 for t in tols)

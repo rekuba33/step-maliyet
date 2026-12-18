@@ -230,8 +230,8 @@ _RE = [
     # ± tolerans
     ("pm", re.compile(_P_COUNT + r"(?P<dz>Ø|R)?\s*(?P<nom>" + _NUM + r")\s*±\s*(?P<t>" + _NUM + r")")),
     # sapma: 25 +0,05/0 , 25 +0,05/-0,02 , 25 +0,1 -0,05 , 25 -0,02
-    ("dev", re.compile(_P_COUNT + r"(?P<dz>Ø)?\s*(?P<nom>" + _NUM + r")\s*(?P<a>[+-]\s*" + _NUM + r"|0)\s*(?:/|\s)\s*(?P<b>[+-]?\s*" + _NUM + r")")),
-    ("dev1", re.compile(_P_COUNT + r"(?P<dz>Ø)?\s*(?P<nom>" + _NUM + r")\s*(?P<a>[+-]\s*" + _NUM + r")(?![\d.,/])")),
+    ("dev", re.compile(_P_COUNT + r"(?P<dz>Ø)?[ \t]*(?P<nom>" + _NUM + r")[ \t]*(?P<a>[+-][ \t]*" + _NUM + r"|0)[ \t]*(?:/|\s)\s*(?P<b>[+-]?[ \t]*" + _NUM + r")")),
+    ("dev1", re.compile(_P_COUNT + r"(?P<dz>Ø)?[ \t]*(?P<nom>" + _NUM + r")[ \t]*(?P<a>[+-][ \t]*" + _NUM + r")(?![\d.,/])")),
     # yüzey pürüzlülüğü
     ("ra", re.compile(r"\bRa\s*(?P<v>" + _NUM + r")")),
 ]
@@ -259,46 +259,10 @@ def parse_text(text: str, page: int = 0, start_id: int = 1, locate=None) -> tupl
             a, b = m.span()
             if not free(a, b):
                 continue
-            gd = m.groupdict()
-            cnt = int(gd["cnt"]) if gd.get("cnt") else 1
-            t = None
-            if kind == "gdt":
-                code = GDT[gd["sym"]][0]
-                t = Tol(nid, m.group(0).strip(), "gdt", gdt=code, value=_f(gd["val"]),
-                        datums=(gd.get("dat") or "").replace(" ", ""))
-            elif kind == "thread":
-                mm = re.match(r"M\s?(" + _NUM + r")", gd["m"])
-                t = Tol(nid, m.group(0).strip(), "thread", nominal=_f(mm.group(1)), count=cnt, hole=True)
-            elif kind == "fit":
-                nom = _f(gd["nom"])
-                let, gr = gd["let"], int(gd["gr"])
-                if let in ("x", "X") or nom <= 0 or gr > 13:
-                    continue
-                dev = iso286(nom, let, gr)
-                if dev is None:
-                    continue
-                t = Tol(nid, m.group(0).strip(), "fit", nominal=nom, lo=dev[0] + 0.0, hi=dev[1] + 0.0, count=cnt,
-                        hole=let.isupper())
-            elif kind == "pm":
-                nom, tt = _f(gd["nom"]), _f(gd["t"])
-                t = Tol(nid, m.group(0).strip(), "dia" if gd.get("dz") == "Ø" else "lin", nominal=nom, lo=-tt, hi=tt,
-                        count=cnt)
-            elif kind in ("dev", "dev1"):
-                nom = _f(gd["nom"])
-                av = _f(gd["a"].replace(" ", "")) if gd["a"] != "0" else 0.0
-                bv = _f(gd["b"].replace(" ", "")) if kind == "dev" else 0.0
-                if abs(av) > max(1.0, nom * 0.2) or abs(bv) > max(1.0, nom * 0.2) or (av == 0 and bv == 0):
-                    continue
-                t = Tol(nid, m.group(0).strip(), "dia" if gd.get("dz") == "Ø" else "lin", nominal=nom,
-                        lo=min(av, bv), hi=max(av, bv), count=cnt)
-            elif kind == "ra":
-                v = _f(gd["v"])
-                if not 0.01 <= v <= 50:
-                    continue
-                t = Tol(nid, m.group(0).strip(), "ra", value=v)
-                pre = src[max(0, a - 40):a].lower()
-                if "belirtilmeyen" in pre or "unless" in pre or "genel" in pre:
-                    t.feature = "Genel (Belirtilmeyen Yüzeyler)"
+            try:
+                t = _make(kind, m, nid, src, a)
+            except (ValueError, KeyError, TypeError, AttributeError):
+                t = None
             if t is None:
                 continue
             t.page = page
@@ -314,6 +278,51 @@ def parse_text(text: str, page: int = 0, start_id: int = 1, locate=None) -> tupl
     for i, x in enumerate(tols):
         x.id = start_id + i
     return tols, gen
+
+
+def _make(kind, m, nid, src, a):
+    """Bir eşleşmeden tolerans kaydı (uygun değilse None)."""
+    gd = m.groupdict()
+    cnt = int(gd["cnt"]) if gd.get("cnt") else 1
+    t = None
+    if kind == "gdt":
+        code = GDT[gd["sym"]][0]
+        t = Tol(nid, " ".join(m.group(0).split()), "gdt", gdt=code, value=_f(gd["val"]),
+                datums=(gd.get("dat") or "").replace(" ", ""))
+    elif kind == "thread":
+        mm = re.match(r"M\s?(" + _NUM + r")", gd["m"])
+        t = Tol(nid, " ".join(m.group(0).split()), "thread", nominal=_f(mm.group(1)), count=cnt, hole=True)
+    elif kind == "fit":
+        nom = _f(gd["nom"])
+        let, gr = gd["let"], int(gd["gr"])
+        if let in ("x", "X") or nom <= 0 or gr > 13:
+            return None
+        dev = iso286(nom, let, gr)
+        if dev is None:
+            return None
+        t = Tol(nid, " ".join(m.group(0).split()), "fit", nominal=nom, lo=dev[0] + 0.0, hi=dev[1] + 0.0, count=cnt,
+                hole=let.isupper())
+    elif kind == "pm":
+        nom, tt = _f(gd["nom"]), _f(gd["t"])
+        t = Tol(nid, " ".join(m.group(0).split()), "dia" if gd.get("dz") == "Ø" else "lin", nominal=nom, lo=-tt, hi=tt,
+                count=cnt)
+    elif kind in ("dev", "dev1"):
+        nom = _f(gd["nom"])
+        av = _f(re.sub(r"\s", "", gd["a"])) if gd["a"] != "0" else 0.0
+        bv = _f(re.sub(r"\s", "", gd["b"])) if kind == "dev" else 0.0
+        if abs(av) > max(1.0, nom * 0.2) or abs(bv) > max(1.0, nom * 0.2) or (av == 0 and bv == 0):
+            return None
+        t = Tol(nid, " ".join(m.group(0).split()), "dia" if gd.get("dz") == "Ø" else "lin", nominal=nom,
+                lo=min(av, bv), hi=max(av, bv), count=cnt)
+    elif kind == "ra":
+        v = _f(gd["v"])
+        if not 0.01 <= v <= 50:
+            return None
+        t = Tol(nid, " ".join(m.group(0).split()), "ra", value=v)
+        pre = src[max(0, a - 40):a].lower()
+        if "belirtilmeyen" in pre or "unless" in pre or "genel" in pre:
+            t.feature = "Genel (Belirtilmeyen Yüzeyler)"
+    return t
 
 
 def read_pdf(path: str) -> Drawing:

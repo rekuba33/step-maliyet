@@ -210,11 +210,17 @@ class TreeOverlay(QWidget):
         max_off = max(0, getattr(self, "_content_h", 0) - self.height() + 10)
         self.offset = max(0, min(self.offset, max_off))
 
-    def wheelEvent(self, e):  # noqa: N802
-        self.offset -= int(e.angleDelta().y() / 120 * 60)
+    def scroll_by(self, dy: int) -> int:
+        """Ağacı kaydır; gerçekleşen kaydırma (piksel) döner."""
+        old = self.offset
+        self.offset -= dy
         self._clamp()
         self._layout()
         self.update()
+        return old - self.offset
+
+    def wheelEvent(self, e):  # noqa: N802
+        self.scroll_by(int(e.angleDelta().y() / 120 * 60))
         e.accept()
 
     # ---------------------------------------------------------------- fare
@@ -433,6 +439,16 @@ class AltPopup(QWidget):
     def keyPressEvent(self, e):  # noqa: N802
         if e.key() == Qt.Key_Escape:
             self.close()
+
+    def wheelEvent(self, e):  # noqa: N802
+        """Açılır pencere fareyi yakalar: tekerlek ağacı kaydırsın, pencere kutusuyla birlikte kaysın."""
+        tree = getattr(self, "scroll_target", None)
+        if tree is None:
+            return
+        moved = tree.scroll_by(int(e.angleDelta().y() / 120 * 60))
+        if moved:
+            self.move(self.x(), self.y() + moved)
+        e.accept()
 
     def paintEvent(self, e):  # noqa: N802
         from ..process import MACHINE_NAMES
