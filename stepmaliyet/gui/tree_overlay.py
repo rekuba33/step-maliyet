@@ -68,8 +68,15 @@ def _icon_tile(p, r):
         p.fillPath(path, QColor(222, 227, 234))
 
 
+OP_H = 112         # işlem (operasyon) kutusu yüksekliği
+OP_IND = 16        # işlem kutusu girintisi
+OP_GAP = 10
+OP_THUMB = 62
+
+
 class TreeOverlay(QWidget):
-    stateClicked = Signal(int)                 # ham / ara / son kutusu
+    stateClicked = Signal(int)                 # ham / ara / son / işlem kutusu
+    expandToggled = Signal(int, bool)          # proses kutusunun işlemleri açıldı/kapandı
     processClicked = Signal(int, QPoint)       # proses kutusu, global konum
     maskChanged = Signal()
 
@@ -84,6 +91,8 @@ class TreeOverlay(QWidget):
         self.offset = 0
         self.collapsed = False
         self._rects: list[QRect] = []
+        self._exp_rects: dict[int, QRect] = {}
+        self.expanded: set[str] = set()          # işlemleri açık tezgahlar (tezgah kodu)
         self._header = QRect()
         self.setVisible(False)
 
@@ -116,16 +125,51 @@ class TreeOverlay(QWidget):
     def _box_h(self, st) -> int:
         if st.kind == "proses":
             return 150 + ICON - 72
+        if st.kind == "op":
+            return OP_H
         return 140
+
+    def is_expanded(self, i: int) -> bool:
+        st = self.stages[i]
+        return st.kind == "proses" and st.machine in self.expanded
+
+    def toggle_expand(self, i: int):
+        st = self.stages[i]
+        if st.kind != "proses" or not st.n_ops:
+            return
+        on = st.machine not in self.expanded
+        if on:
+            self.expanded.add(st.machine)
+        else:
+            self.expanded.discard(st.machine)
+        self._layout()
+        self.update()
+        self.expandToggled.emit(i, on)
+
+    def visible(self) -> list[int]:
+        return [i for i, r in enumerate(self._rects) if not r.isNull()]
 
     def _layout(self):
         x = 8
         self._header = QRect(x, 6, W, HEADER_H)
         y = 6 + HEADER_H + GAP - self.offset
         self._rects = []
-        for st in self.stages:
+        self._exp_rects = {}
+        for i, st in enumerate(self.stages):
+            if st.kind == "op":
+                par = self.stages[st.parent] if 0 <= st.parent < len(self.stages) else None
+                if par is None or par.machine not in self.expanded:
+                    self._rects.append(QRect())
+                    continue
+                y += OP_GAP - GAP
+                self._rects.append(QRect(x + OP_IND, y, W - OP_IND, OP_H))
+                y += OP_H + GAP
+                continue
             h = self._box_h(st)
-            self._rects.append(QRect(x, y, W, h))
+            rc = QRect(x, y, W, h)
+            self._rects.append(rc)
+            if st.kind == "proses" and st.n_ops:
+                self._exp_rects[i] = QRect(rc.right() - 50, rc.top() + 6, 44, 20)
             y += h + GAP
         self._content_h = y + self.offset
         self._update_mask()
@@ -140,7 +184,8 @@ class TreeOverlay(QWidget):
                 r = r.united(QRegion(rc.adjusted(-1, -1, 2, 2)).intersected(
                     QRegion(QRect(0, top + 4, self.width(), self.height()))))
             # bağlantı çizgileri
-            for a, b in zip(self._rects, self._rects[1:]):
+            vis = [self._rects[i] for i in self.visible()]
+            for a, b in zip(vis, vis[1:]):
                 y0, y1 = max(a.bottom(), top + 4), b.top()
                 if y1 > y0:
                     r = r.united(QRegion(QRect(a.center().x() - 6, y0, 13, y1 - y0 + 1)))
@@ -166,7 +211,7 @@ class TreeOverlay(QWidget):
     # ---------------------------------------------------------------- fare
     def _hit(self, pos) -> int:
         for i, rc in enumerate(self._rects):
-            if rc.contains(pos) and pos.y() > self._header.bottom():
+            if not rc.isNull() and rc.contains(pos) and pos.y() > self._header.bottom():
                 return i
         return -1
 
@@ -176,8 +221,12 @@ class TreeOverlay(QWidget):
             self.hover = i
             self.setCursor(Qt.PointingHandCursor if i >= 0 else Qt.ArrowCursor)
             proses = i >= 0 and self.stages[i].kind == "proses"
+            op = i >= 0 and self.stages[i].kind == "op"
             self.setToolTip("Tezgah tutarı yalnız bu tezgahın işleme süresi ve hazırlık payıdır; hammadde ve ek "
-                            "giderler dahil değildir. Alternatifler için tıklayın." if proses else "")
+                            "giderler dahil değildir. Alternatifler için tıklayın; sağ üstteki düğme bu tezgahtaki "
+                            "işlemleri açar." if proses else
+                            (f"{self.stages[i].title}: tıklayınca bu işlemden sonraki ara ürün 3B'de görünür."
+                             if op else ""))
             self.update()
 
     def leaveEvent(self, e):  # noqa: N802
@@ -191,6 +240,11 @@ class TreeOverlay(QWidget):
             self._layout()
             self.update()
             return
+        if not self.collapsed and e.button() == Qt.LeftButton:
+            for k, er in self._exp_rects.items():
+                if er.contains(pos) and pos.y() > self._header.bottom():
+                    self.toggle_expand(k)
+                    return
         i = -1 if self.collapsed else self._hit(pos)
         if i < 0 or e.button() != Qt.LeftButton:
             return
@@ -225,7 +279,8 @@ class TreeOverlay(QWidget):
         p.setClipRect(QRect(0, self._header.bottom() + 4, self.width(), self.height()))
         # oklar
         pen = QPen(theme.c("edge"), 2)
-        for a, b in zip(self._rects, self._rects[1:]):
+        vis = [self._rects[i] for i in self.visible()]
+        for a, b in zip(vis, vis[1:]):
             cx = a.center().x()
             p.setPen(pen)
             p.drawLine(cx, a.bottom() + 1, cx, b.top() - 6)
@@ -236,7 +291,7 @@ class TreeOverlay(QWidget):
             path.closeSubpath()
             p.fillPath(path, theme.c("edge"))
         for i, (st, rc) in enumerate(zip(self.stages, self._rects)):
-            if rc.bottom() < 0 or rc.top() > self.height():
+            if rc.isNull() or rc.bottom() < 0 or rc.top() > self.height():
                 continue
             sel, hov = i == self.selected, i == self.hover
             path = QPainterPath()
@@ -245,6 +300,25 @@ class TreeOverlay(QWidget):
             p.setPen(QPen(theme.c("accent") if sel else (theme.c("hover") if hov else theme.c("edge")), 2 if sel else 1))
             p.drawPath(path)
             inner = rc.adjusted(8, 6, -8, -6)
+            if st.kind == "op":
+                pm = self.thumbs.get(i)
+                tr = QRect(inner.left(), inner.top(), inner.width(), OP_THUMB)
+                if pm is not None and not pm.isNull():
+                    x = tr.left() + (tr.width() - pm.width()) // 2
+                    p.drawPixmap(x, tr.top() + (OP_THUMB - pm.height()) // 2, pm)
+                else:
+                    p.setPen(theme.c("quiet"))
+                    p.setFont(f)
+                    p.drawText(tr, Qt.AlignCenter, "Hesaplanıyor...")
+                p.setPen(theme.c("ink"))
+                p.setFont(bold)
+                p.drawText(QRect(inner.left(), inner.top() + OP_THUMB + 2, inner.width(), 16), Qt.AlignLeft,
+                           p.fontMetrics().elidedText(st.title, Qt.ElideRight, inner.width()))
+                p.setFont(f)
+                p.setPen(theme.c("quiet"))
+                p.drawText(QRect(inner.left(), inner.top() + OP_THUMB + 19, inner.width(), 16), Qt.AlignLeft,
+                           p.fontMetrics().elidedText(st.note, Qt.ElideRight, inner.width()))
+                continue
             if st.kind == "proses":
                 r = icon(st.machine)
                 if isinstance(r, QPixmap):
@@ -272,6 +346,17 @@ class TreeOverlay(QWidget):
                     p.setFont(f)
                     p.setPen(theme.c("accent"))
                     p.drawText(QRect(inner.left(), y + 49, inner.width(), 16), Qt.AlignRight, f"⇄ {n_alt}")
+                er = self._exp_rects.get(i)
+                if er is not None:
+                    bp = QPainterPath()
+                    bp.addRoundedRect(QRectF(er), 5, 5)
+                    on = self.is_expanded(i)
+                    p.fillPath(bp, theme.c("accent") if on else theme.c("box"))
+                    p.setPen(QPen(theme.c("accent"), 1))
+                    p.drawPath(bp)
+                    p.setFont(bold)
+                    p.setPen(QColor(255, 255, 255) if on else theme.c("accent"))
+                    p.drawText(er, Qt.AlignCenter, f"{'▴' if on else '▾'} {st.n_ops}")
             else:
                 pm = self.thumbs.get(i)
                 tr = QRect(inner.left(), inner.top(), inner.width(), 90)

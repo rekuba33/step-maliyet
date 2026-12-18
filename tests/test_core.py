@@ -211,9 +211,36 @@ def test_squared_block_route_has_intermediate(S, block):
     from stepmaliyet.stages import build_stages
     ev = block.evaluate(S, "AL6061", 10)
     r = next(r for r in ev.results if r.route.machines == ["FREZE", "DIK"])
-    st = build_stages(block, r, ev)
+    st = [s for s in build_stages(block, r, ev) if s.kind != "op"]
     assert [s.kind for s in st] == ["ham", "proses", "ara", "proses", "son"]
     assert st[2].title == "Freze Sonrası" and st[2].shape is not None
+
+
+def _vol(shape):
+    from OCP.GProp import GProp_GProps
+    from OCP.BRepGProp import BRepGProp
+    p = GProp_GProps()
+    BRepGProp.VolumeProperties_s(shape, p)
+    return p.Mass()
+
+
+def test_op_intermediates_show_holes_only_after_drilling(S, block):
+    from stepmaliyet.stages import build_stages, op_shape
+    ev = block.evaluate(S, "AL6061", 10)
+    r = next(r for r in ev.results if r.route.machines == ["DIK"])
+    st = build_stages(block, r, ev)
+    ops = [s for s in st if s.kind == "op"]
+    proses = next(i for i, s in enumerate(st) if s.kind == "proses")
+    assert ops and all(o.parent == proses for o in ops) and st[proses].n_ops == len(ops)
+    names = [r.route.ops[o.op_index].name for o in ops]
+    k_rough = next(o.op_index for o in ops if r.route.ops[o.op_index].name == "Kaba Boşaltma")
+    k_hole = max(o.op_index for o in ops if r.route.ops[o.op_index].holes)
+    v_final = _vol(block.geom.shape)
+    v_face = _vol(op_shape(block, r.route, 0))
+    v_rough = _vol(op_shape(block, r.route, k_rough))
+    v_hole = _vol(op_shape(block, r.route, k_hole))
+    assert v_face > v_rough > v_final, names       # alın → blok; kaba → cep açık ama delik dolu
+    assert v_hole == pytest.approx(v_final, rel=1e-3)   # son delik işleminden sonra bitmiş parça
 
 
 def test_add_hole_from_face(S):

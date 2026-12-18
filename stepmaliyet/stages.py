@@ -9,7 +9,7 @@ import math
 from dataclasses import dataclass, field
 
 import numpy as np
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakeRevol
 from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Pnt
@@ -29,6 +29,9 @@ class Stage:
     setups: int = 0
     alternatives: list = field(default_factory=list)   # [Alt]
     note: str = ""
+    op_index: int = -1        # "op": rotadaki işlem sırası
+    parent: int = -1          # "op": bağlı olduğu proses kutusu
+    n_ops: int = 0            # "proses": altındaki işlem sayısı
 
 
 @dataclass
@@ -85,8 +88,8 @@ def _rdp(pts: np.ndarray, eps: float) -> np.ndarray:
     return np.array([a, b])
 
 
-def turned_shape(G, R):
-    """Torna sonrası temsili hal: dönel zarf − eksenel delikler."""
+def turned_shape(G, R, holes=None):
+    """Torna sonrası temsili hal: dönel zarf − eksenel delikler (holes: delinmiş delik no'ları; None = hepsi)."""
     from .recognition import _coaxial
     from OCP.BRepAdaptor import BRepAdaptor_Surface
     axis, origin = R.axis, R.axis_origin
@@ -144,7 +147,7 @@ def turned_shape(G, R):
     solid = BRepPrimAPI_MakeRevol(face, gp_Ax1(gp_Pnt(*map(float, origin)), gp_Dir(*map(float, axis))),
                                   2 * math.pi).Shape()
     for h in R.holes:
-        if not h.coaxial:
+        if not h.coaxial or (holes is not None and h.id not in holes):
             continue
         cyl = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*map(float, h.origin - h.axis * 0.01)),
                                               gp_Dir(*map(float, h.axis))), h.diameter / 2, h.depth + 0.02).Shape()
@@ -152,6 +155,95 @@ def turned_shape(G, R):
         if cut.IsDone():
             solid = cut.Shape()
     return solid
+
+
+def _hole_cyl(h):
+    # tam delik ölçüsü: yüzeyler çakışır, birleştirme sonrası dikiş kalmaz
+    return BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*map(float, h.origin)), gp_Dir(*map(float, h.axis))),
+                                    h.diameter / 2, h.depth).Shape()
+
+
+def filled_part(G, R, done_holes: set):
+    """Bitmiş parça, henüz delinmemiş delikler dolu (CAD birleştirme)."""
+    shape = G.shape
+    for h in R.holes:
+        if h.id in done_holes:
+            continue
+        fu = BRepAlgoAPI_Fuse(shape, _hole_cyl(h))
+        if fu.IsDone():
+            shape = fu.Shape()
+    if len(done_holes) < len(R.holes):
+        try:
+            from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
+            u = ShapeUpgrade_UnifySameDomain(shape, True, True, False)
+            u.Build()
+            shape = u.Shape()
+        except Exception:  # noqa: BLE001
+            pass
+    return shape
+
+
+def faced_block(R):
+    """Prizmatik: alın frezeleme sonrası (ham XY, parça yüksekliği)."""
+    sx, sy, _ = R.stock.dims
+    ez = float(R.extents[2])
+    F, c = R.frame, R.stock_center
+    corner = c - F[0] * sx / 2 - F[1] * sy / 2 - F[2] * ez / 2
+    ax2 = gp_Ax2(gp_Pnt(*map(float, corner)), gp_Dir(*map(float, F[2])), gp_Dir(*map(float, F[0])))
+    return BRepPrimAPI_MakeBox(ax2, sx, sy, ez).Shape()
+
+
+_TURN_TOOLS = ("Cnmg", "Vnmg", "CNMG", "VNMG", "Kesme Bıçağı", "Kesme bıçağı")
+
+
+def _op_class(o) -> str:
+    """'hole' (delik), 'turn' (tornalama), 'face_turn', 'square' (blok hazırlama), 'face' (alın frezeleme),
+    'mill' (diğer frezeleme)."""
+    n = o.name.lower()
+    if o.holes:
+        return "hole"
+    if any(t in o.tool for t in _TURN_TOOLS):
+        return "face_turn" if "alın" in n else "turn"
+    if "blok hazırlama" in n or "ölçüye getirme" in n:
+        return "square"
+    if n.startswith("alın"):
+        return "face"
+    return "mill"
+
+
+def op_shape(pa, route, k: int):
+    """Rotadaki k. işlemden sonraki ara ürün: ham parçadan başlayıp yapılan işlemlere göre CAD ile kurulur.
+
+    Delikler yalnız delindikleri işlemden sonra görünür (öncesinde dolu). Hesap önbelleğe alınır.
+    """
+    G, R = pa.geom, pa.rec
+    cache = pa.__dict__.setdefault("_stage_shapes", {})
+    key = f"op:{route.name}:{k}"
+    if key in cache:
+        return cache[key]
+    done = route.ops[: k + 1]
+    classes = [_op_class(o) for o in done]
+    holes_done = {hid for o in done for hid in o.holes}
+    shape = None
+    try:
+        if "mill" in classes:
+            shape = filled_part(G, R, holes_done)
+        elif R.part_class == "donel" and "turn" in classes:
+            shape = turned_shape(G, R, holes_done)
+        elif "square" in classes:
+            shape = squared_block(R)
+            if any(c == "hole" for c in classes):
+                shape = filled_part(G, R, holes_done)
+        elif "face" in classes:
+            shape = faced_block(R) if R.part_class != "donel" else stock_shape(R)
+        elif any(c == "hole" for c in classes):
+            shape = filled_part(G, R, holes_done)
+        else:
+            shape = cache.get("ham") or stock_shape(R)
+    except Exception:  # noqa: BLE001
+        shape = None
+    cache[key] = shape
+    return shape
 
 
 def build_stages(pa, result, evaluation) -> list[Stage]:
@@ -169,25 +261,22 @@ def build_stages(pa, result, evaluation) -> list[Stage]:
     lines = {m.machine: m for m in result.machines}
     for i, m in enumerate(route.machines):
         ml = lines[m]
+        ops = [(k, o) for k, o in enumerate(route.ops) if o.machine == m]
         stages.append(Stage("proses", MACHINE_NAMES.get(m, m), machine=m, minutes=ml.run_min,
                             setup_min=ml.setup_min, cost=ml.run_cost + ml.setup_cost / result.qty,
-                            setups=route.setups.get(m, 1), alternatives=alts))
+                            setups=route.setups.get(m, 1), alternatives=alts, n_ops=len(ops)))
+        pi = len(stages) - 1
+        for k, o in ops:
+            mins = f"{o.minutes:.2f}".replace(".", ",")
+            stages.append(Stage("op", o.name, None, machine=m, minutes=o.minutes, op_index=k, parent=pi,
+                                note=f"{mins} dk · {o.tool}" if o.tool else f"{mins} dk"))
         last = i == len(route.machines) - 1
         if last:
             stages.append(Stage("son", "Bitmiş Parça", G.shape,
                                 note=f"{len(R.holes)} Delik · {sum(1 for h in R.holes if h.thread)} Dişli"))
         else:
-            key = f"after:{m}"
-            if key not in cache:
-                try:
-                    if m in ("TORNA", "CYTORNA"):
-                        cache[key] = turned_shape(G, R)
-                    elif m == "FREZE" and R.part_class == "prizmatik":
-                        cache[key] = squared_block(R)
-                    else:
-                        cache[key] = None
-                except Exception:  # noqa: BLE001
-                    cache[key] = None
-            stages.append(Stage("ara", f"{MACHINE_NAMES.get(m, m)} Sonrası", cache[key] or G.shape,
-                                note="Ara Ürün (Temsili)"))
+            # tezgah sonrası ara ürün = o tezgahın son işleminden sonraki hal (delinmemiş delikler dolu)
+            shp = op_shape(pa, route, ops[-1][0]) if ops else None
+            stages.append(Stage("ara", f"{MACHINE_NAMES.get(m, m)} Sonrası", shp if shp is not None else
+                                stock_shape(R), note="Ara Ürün"))
     return stages

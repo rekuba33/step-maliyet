@@ -87,6 +87,7 @@ class PartPage(QWidget):
         self.viewer.doneClicked.connect(lambda: self.cb_pick.setChecked(False))
         self.viewer.tree.stateClicked.connect(self.on_tree_state)
         self.viewer.tree.processClicked.connect(self.on_tree_process)
+        self.viewer.tree.expandToggled.connect(self.on_tree_expand)
         lv.addWidget(self.viewer, 1)
         self.lbl_task = QLabel("")
         self.lbl_task.setWordWrap(True)
@@ -606,6 +607,11 @@ class PartPage(QWidget):
         for i, st in enumerate(self.stages):
             if st.kind == "proses":
                 continue
+            if st.kind == "op":
+                key = f"op:{res.route.name}:{st.op_index}"
+                if key in cache:
+                    thumbs[i] = cache[key]
+                continue
             key = f"{st.kind}:{st.title}"
             if key not in cache:
                 try:
@@ -618,14 +624,70 @@ class PartPage(QWidget):
         self.viewer.tree.set_stages(self.stages, thumbs)
         if 0 <= sel < len(self.stages):
             self.viewer.tree.set_selected(sel)
+        for i, st in enumerate(self.stages):
+            if st.kind == "proses" and self.viewer.tree.is_expanded(i):
+                self.on_tree_expand(i, True)
+
+    def op_shape(self, st):
+        res = self.current_result()
+        if res is None or self.part is None:
+            return None
+        return stagemod.op_shape(self.part, res.route, st.op_index)
+
+    def on_tree_expand(self, i: int, on: bool):
+        """Tezgah kutusunun işlemleri açılınca her işlemden sonraki ara ürünü (CAD) hesapla ve küçük resmini çiz."""
+        if not on or self.part is None:
+            self.viewer.repaint_3d()
+            return
+        res = self.current_result()
+        cache = self.part.__dict__.setdefault("_thumbs", {})
+        from .thumbs import render
+        tree = self.viewer.tree
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            for k, st in enumerate(self.stages):
+                if st.kind != "op" or st.parent != i:
+                    continue
+                key = f"op:{res.route.name}:{st.op_index}"
+                if key not in cache:
+                    shp = self.op_shape(st)
+                    try:
+                        cache[key] = render(shp, (160, 60), (176, 184, 196)) if shp is not None else None
+                    except Exception:  # noqa: BLE001
+                        cache[key] = None
+                tree.thumbs[k] = cache[key]
+        finally:
+            QApplication.restoreOverrideCursor()
+        tree.update()
+        self.viewer.repaint_3d()
 
     def on_tree_state(self, i: int):
         st = self.stages[i]
         if st.kind != "son":
             self.close_measure()
+        if st.kind == "op":
+            QApplication.setOverrideCursor(Qt.WaitCursor)
+            try:
+                shp = self.op_shape(st)
+            finally:
+                QApplication.restoreOverrideCursor()
+            self.viewer.show_stage(shp, "ara")
+            self.select_op_row(st.op_index)
+            self.status(f"3B görüntü: {st.title} sonrası ara ürün", 4000)
+            return
         self.viewer.show_stage(st.shape, st.kind)
         self.tbl_ops.clearSelection()
         self.status(f"3B görüntü: {st.title}", 4000)
+
+    def select_op_row(self, k: int):
+        """İşlemler sekmesinde rotanın k. işlemini seç (tablo rota sırasıyla doldurulur)."""
+        t = self.tbl_ops
+        if 0 <= k < t.rowCount():
+            t.blockSignals(True)
+            t.clearSelection()
+            t.selectRow(k)
+            t.blockSignals(False)
+            t.scrollToItem(t.item(k, 0))
 
     def on_tree_process(self, i: int, pos):
         """Proses kutusuna tıklanınca alternatif prosesler kutunun sağında, 3B'nin üstünde açılır."""
