@@ -50,7 +50,7 @@ class DropCard(QFrame):
 
     def subtitle(self):
         return ("Katı model: .step / .stp" if self.kind == "step"
-                else "İsteğe bağlı: toleranslara göre daha doğru maliyet")
+                else "İsteğe bağlı: toleranslara göre maliyet")
 
     # --- olaylar
     def enterEvent(self, e):  # noqa: N802
@@ -132,7 +132,7 @@ class DropCard(QFrame):
         f.setBold(False)
         p.setFont(f)
         p.setPen(theme.c("quiet"))
-        p.drawText(QRectF(r.left() + 14, top + 152, r.width() - 28, 40), Qt.AlignHCenter | Qt.TextWordWrap,
+        p.drawText(QRectF(r.left() + 12, top + 150, r.width() - 24, 56), Qt.AlignHCenter | Qt.TextWordWrap,
                    _t(self.subtitle()) + "\n" + _t("ya da tıklayıp seçin"))
         p.end()
 

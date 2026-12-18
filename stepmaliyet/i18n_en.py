@@ -447,7 +447,7 @@ EXACT.update({
     "Başlamak İçin Dosya Sürükleyin": "Drag a File to Start",
     "STEP Dosyasını Sürükleyin": "Drag a STEP File", "Teknik Resmi (PDF) Sürükleyin": "Drag a Drawing (PDF)",
     "Katı model: .step / .stp": "Solid model: .step / .stp",
-    "İsteğe bağlı: toleranslara göre daha doğru maliyet": "Optional: more accurate cost from tolerances",
+    "İsteğe bağlı: toleranslara göre maliyet": "Optional: cost from tolerances",
     "ya da tıklayıp seçin": "or click to choose",
     "Dosyayı buraya sürükleyin ya da tıklayıp seçin": "Drag the file here or click to choose",
     "Dosyayı pencerenin herhangi bir yerine de bırakabilirsiniz.": "You can also drop the file anywhere in the window.",
