@@ -1187,5 +1187,18 @@ class PartPage(QWidget):
     def viewer_image(self) -> str | None:
         import tempfile
         path = str(Path(tempfile.gettempdir()) / "stepmaliyet_view.png")
-        return path if self.viewer.dump(path) else None
+        if self.part is None:
+            return None
+        self.close_measure()
+        self._show_final()
+        if self.viewer.snapshot_plain(path):
+            return path
+        # 3B görüntü yoksa yazılımla çiz (renksiz izometrik)
+        try:
+            from .thumbs import render
+            if render(self.part.geom.shape, (1200, 860), view=(1.0, -1.0, 1.0)).save(path):
+                return path
+        except Exception:  # noqa: BLE001
+            pass
+        return None
 

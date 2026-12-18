@@ -1,6 +1,7 @@
 """PDF ve Excel teklif raporu."""
 from __future__ import annotations
 
+import io
 from dataclasses import dataclass
 from datetime import date
 from importlib import resources
@@ -51,7 +52,6 @@ def _rows(ctx: ReportContext):
         ("Delik / Diş", f"{len(R.holes)} / {sum(1 for h in R.holes if h.thread)}"),
         ("Keskin İç Köşe", f"{len(R.corners)} (keskin kalacak: {pa.sharp_count()}, diğerleri "
                            f"R{num(st.params.min_corner_radius)} kabul)"),
-        ("Hesap Modu", "Optimize (Kalibrasyon)" if ev.mode == "optimize" else "Manuel / TXT Değerleri"),
         ("Fiyat Kaynağı", st.prices.source),
     ]
     cost = [("Hammadde", b.material_cost)]
@@ -77,8 +77,14 @@ def write_xlsx(ctx: ReportContext, path: str):
     ws.title = "Özet"
     bold = Font(bold=True)
     head = PatternFill("solid", fgColor="DDE3EC")
-    ws.append(["RS KMM – Teklif Özeti"])
-    ws["A1"].font = Font(bold=True, size=14)
+    ws.append(["TEKLİF ÖZETİ"])
+    ws.merge_cells("A1:C1")
+    ws["A1"].font = Font(bold=True, size=16)
+    ws["A1"].alignment = Alignment(horizontal="center")
+    ws.append([ctx.part.name])
+    ws.merge_cells("A2:C2")
+    ws["A2"].font = Font(bold=True, size=12)
+    ws["A2"].alignment = Alignment(horizontal="center")
     ws.append([])
     for k, v in info:
         ws.append([k, v])
@@ -216,9 +222,13 @@ def _pdf_story(ctx: ReportContext, W):
     _fonts()
     info, cost, routes, ops = _rows(ctx)
     ev = ctx.evaluation
-    h1 = ParagraphStyle("h1", fontName="DejaVu-Bold", fontSize=16, leading=20, spaceAfter=6)
-    h2 = ParagraphStyle("h2", fontName="DejaVu-Bold", fontSize=11, leading=14, spaceBefore=8, spaceAfter=4)
+    h1 = ParagraphStyle("h1", fontName="DejaVu-Bold", fontSize=18, leading=22, spaceAfter=2, alignment=1)
+    hname = ParagraphStyle("hn", fontName="DejaVu-Bold", fontSize=12, leading=15, spaceAfter=8, alignment=1,
+                           textColor=colors.HexColor("#2f3b52"))
+    h2 = ParagraphStyle("h2", fontName="DejaVu-Bold", fontSize=11, leading=14, spaceBefore=8, spaceAfter=4,
+                        keepWithNext=1)
     body = ParagraphStyle("b", fontName="DejaVu", fontSize=9, leading=12)
+    center = ParagraphStyle("c", parent=body, alignment=1)
     small = ParagraphStyle("s", fontName="DejaVu", fontSize=7.5, leading=10, textColor=colors.grey)
 
     def tbl(data, widths, right_cols=(), bold_last=0):
@@ -226,7 +236,8 @@ def _pdf_story(ctx: ReportContext, W):
         st = [("FONTNAME", (0, 0), (-1, -1), "DejaVu"), ("FONTSIZE", (0, 0), (-1, -1), 8.5),
               ("FONTNAME", (0, 0), (-1, 0), "DejaVu-Bold"), ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#DDE3EC")),
               ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#B8C0CC")),
-              ("VALIGN", (0, 0), (-1, -1), "MIDDLE")]
+              ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+              ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2)]
         for c in right_cols:
             st.append(("ALIGN", (c, 0), (c, -1), "RIGHT"))
         for i in range(bold_last):
@@ -235,9 +246,9 @@ def _pdf_story(ctx: ReportContext, W):
         return t
 
     b = ctx.chosen
-    s = [Paragraph(f"Teklif Özeti – {ctx.part.name}", h1),
+    s = [PartMark(ctx.part.name), Paragraph("TEKLİF ÖZETİ", h1), Paragraph(_esc(ctx.part.name), hname),
          Paragraph(f"Rota: <b>{b.route.name}</b> · Birim Maliyet <b>{tl(b.unit_cost)}</b> · "
-                   f"Teklif Birim Fiyatı <b>{tl(b.unit_price)}</b> ({ctx.qty} adet)", body), Spacer(1, 6)]
+                   f"Teklif Birim Fiyatı <b>{tl(b.unit_price)}</b> ({ctx.qty} adet)", center), Spacer(1, 6)]
     info_t = tbl([["Bilgi", ""]] + [[k, Paragraph(v, body)] for k, v in info], [38 * mm, None])
     if ctx.image:
         try:
@@ -263,31 +274,106 @@ def _pdf_story(ctx: ReportContext, W):
                  [W - 105 * mm, 25 * mm, 40 * mm, 40 * mm], (1, 2, 3)))
     lo, hi = ev.low_high
     s.append(Paragraph(f"Rotalar arası ortalama {tl(ev.average)}, aralık {tl(lo)} – {tl(hi)}.", body))
-    s.append(Paragraph("İşlem Listesi", h2))
-    s.append(tbl([["Tezgah", "Bğl.", "İşlem", "Takım", "Ayrıntı", "dk"]]
-                 + [[Paragraph(o[0], body), str(o[1]), Paragraph(o[2], body), Paragraph(o[5], body),
-                     Paragraph(o[3], body), num(o[4], 2)] for o in ops],
-                 [26 * mm, 9 * mm, 34 * mm, 38 * mm, W - 121 * mm, 14 * mm], (1, 5)))
-    s.append(Paragraph("Kullanılan Takımlar: " + ", ".join(b.route.tool_list()), body))
     s.append(Spacer(1, 8))
     s.append(Paragraph("Süreler talaş hacmi, işlenen alan ve delik ölçülerinden tahmin edilmiştir; takım yolu "
                        "(CAM) hesabı değildir. Keskin bırakılmış iç köşeler, işaretlenmedikçe minimum radyusla "
-                       "işlenmiş kabul edilir. RS KMM ile hazırlanmıştır.", small))
+                       "işlenmiş kabul edilir.", small))
     return s
+
+
+def _esc(t: str) -> str:
+    return t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _flowable_base():
+    from reportlab.platypus import Flowable
+    return Flowable
+
+
+class PartMark(_flowable_base()):
+    """Görünmez işaret: bu sayfadan itibaren üst bilgideki parça adı."""
+
+    def __init__(self, name: str):
+        super().__init__()
+        self.name = name
+        self.width = self.height = 0
+
+    def wrap(self, *a):
+        return 0, 0
+
+    def draw(self):
+        self.canv._rs_part = self.name
+
+
+def _numbered_canvas():
+    """Sayfa şablonu: üstte logo + RS KMM, parça adı, tarih; altta Sayfa X / Y."""
+    from reportlab.lib import colors
+    from reportlab.lib.units import mm
+    from reportlab.lib.utils import ImageReader
+    from reportlab.pdfgen.canvas import Canvas
+
+    try:
+        logo = ImageReader(io.BytesIO(resources.files("stepmaliyet.data.icons").joinpath("app.png").read_bytes()))
+    except Exception:  # noqa: BLE001
+        logo = None
+    today = date.today().strftime("%d.%m.%Y")
+
+    class NumberedCanvas(Canvas):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            self._rs_part = ""
+            self._pages = []
+
+        def showPage(self):  # noqa: N802
+            self._pages.append(dict(self.__dict__))
+            self._startPage()
+
+        def save(self):
+            n = len(self._pages)
+            for st in self._pages:
+                self.__dict__.update(st)
+                self._decorate(n)
+                Canvas.showPage(self)
+            Canvas.save(self)
+
+        def _decorate(self, n):
+            w, h = self._pagesize
+            self.saveState()
+            top = h - 12 * mm
+            if logo is not None:
+                self.drawImage(logo, 16 * mm, top - 2.5 * mm, 9 * mm, 9 * mm, mask="auto",
+                               preserveAspectRatio=True)
+            self.setFont("DejaVu-Bold", 10)
+            self.setFillColor(colors.HexColor("#1c2230"))
+            self.drawString(27 * mm, top + 1 * mm, "RS KMM")
+            self.setFont("DejaVu", 8)
+            self.setFillColor(colors.HexColor("#5a6478"))
+            self.drawRightString(w - 16 * mm, top + 3 * mm, self._rs_part or "")
+            self.drawRightString(w - 16 * mm, top - 1 * mm, f"Tarih: {today}")
+            self.setStrokeColor(colors.HexColor("#B8C0CC"))
+            self.setLineWidth(0.5)
+            self.line(16 * mm, top - 4 * mm, w - 16 * mm, top - 4 * mm)
+            self.line(16 * mm, 12 * mm, w - 16 * mm, 12 * mm)
+            self.drawString(16 * mm, 8 * mm, "RS KMM ile hazırlanmıştır")
+            self.drawRightString(w - 16 * mm, 8 * mm, f"Sayfa {self._pageNumber} / {n}")
+            self.restoreState()
+
+    return NumberedCanvas
 
 
 def _doc(path, title):
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.units import mm
     from reportlab.platypus import SimpleDocTemplate
-    doc = SimpleDocTemplate(path, pagesize=A4, leftMargin=16 * mm, rightMargin=16 * mm, topMargin=14 * mm,
-                            bottomMargin=14 * mm, title=title)
+    _fonts()
+    doc = SimpleDocTemplate(path, pagesize=A4, leftMargin=16 * mm, rightMargin=16 * mm, topMargin=22 * mm,
+                            bottomMargin=18 * mm, title=title, author="RS KMM")
     return doc, A4[0] - 32 * mm
 
 
 def write_pdf(ctx: ReportContext, path: str):
     doc, W = _doc(path, f"{ctx.part.name} teklif")
-    doc.build(_pdf_story(ctx, W))
+    doc.build(_pdf_story(ctx, W), canvasmaker=_numbered_canvas())
 
 
 def write_pdf_many(ctxs: list[ReportContext], path: str):
@@ -313,8 +399,9 @@ def write_pdf_many(ctxs: list[ReportContext], path: str):
                            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#DDE3EC")),
                            ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#B8C0CC")),
                            ("ALIGN", (2, 0), (2, -1), "RIGHT"), ("ALIGN", (4, 0), (-1, -1), "RIGHT")]))
-    story = [Paragraph(f"Toplu Teklif – {len(ctxs)} Parça", h1), Spacer(1, 4), t]
+    story = [PartMark(f"Toplu Teklif – {len(ctxs)} Parça"), Paragraph(f"Toplu Teklif – {len(ctxs)} Parça", h1),
+             Spacer(1, 4), t]
     for c in ctxs:
         story.append(PageBreak())
         story += _pdf_story(c, W)
-    doc.build(story)
+    doc.build(story, canvasmaker=_numbered_canvas())

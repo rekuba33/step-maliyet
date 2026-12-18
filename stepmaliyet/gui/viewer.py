@@ -824,6 +824,49 @@ class Viewer(QWidget):
         if self.ok and self.occ._initialized:
             self.occ.view.FitAll(0.1, True)
 
+    def snapshot_plain(self, path: str, size=(1400, 1000)) -> bool:
+        """Rapor için: yalnız bitmiş parça, izometrik, renklendirmesiz (gri), beyaz zemin."""
+        if not (self.ok and self.occ._initialized and self._shape is not None):
+            return False
+        from OCP.Graphic3d import Graphic3d_Camera
+        from OCP.Image import Image_AlienPixMap
+        from OCP.TCollection import TCollection_AsciiString
+        from . import theme
+        view, ctx = self.occ.view, self.ctx
+        cam = Graphic3d_Camera()
+        cam.Copy(view.Camera())
+        ok = False
+        try:
+            ctx.RemoveAll(False)
+            ais = AIS_Shape(self._shape)
+            ais.SetColor(_rgb(*PART))
+            dr = ais.Attributes()
+            dr.SetFaceBoundaryDraw(True)
+            dr.SetFaceBoundaryAspect(Prs3d_LineAspect(_rgb(40, 46, 58), Aspect_TypeOfLine.Aspect_TOL_SOLID, 1.2))
+            ctx.Display(ais, 1, -1, False)
+            view.TriedronErase()
+            view.SetBackgroundColor(_rgb(255, 255, 255))
+            view.SetProj(1, -1, 1)
+            view.FitAll(0.06, False)
+            img = Image_AlienPixMap()
+            if view.ToPixMap(img, size[0], size[1]):
+                ok = bool(img.Save(TCollection_AsciiString(path)))
+            if not ok:
+                view.Redraw()
+                ok = bool(view.Dump(path))
+        except Exception:  # noqa: BLE001
+            ok = False
+        finally:
+            view.SetBackgroundColor(_rgb(*theme.rgb("view_bg")))
+            view.TriedronDisplay(Aspect_TypeOfTriedronPosition.Aspect_TOTP_RIGHT_LOWER, Quantity_Color(), 0.08)
+            if self.analysis is not None:
+                self.show_part(self.analysis, self._stock_on)
+            else:
+                self.show_shape(self._shape)
+            view.Camera().Copy(cam)
+            view.Redraw()
+        return ok
+
     def dump(self, path: str) -> bool:
         try:
             return bool(self.ok and self.occ._initialized and self.occ.view.Dump(path))
