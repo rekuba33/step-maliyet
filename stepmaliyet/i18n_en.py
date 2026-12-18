@@ -236,11 +236,11 @@ EXACT = {
     "Hesap Esası": "Basis", "Adetler (virgülle)": "Quantities (comma separated)", "Okunamadı": "Could Not Be Read",
     "Adetler tam sayı olmalı, örn. 1, 10, 50, 100": "Quantities must be whole numbers, e.g. 1, 10, 50, 100",
     "Hazırlık (Adet Eğrisi)": "Setup (Quantity Curve)", "  ·  kayıtlı": "  ·  saved",
-    "  ·  <span style='color:#b04000'><b>Kaydedilmemiş değişiklik var</b></span>":
-        "  ·  <span style='color:#b04000'><b>Unsaved changes</b></span>",
+    "  ·  <span style='color:#a05a00'><b>Kaydedilmemiş değişiklik var</b></span>":
+        "  ·  <span style='color:#a05a00'><b>Unsaved changes</b></span>",
     "\n\nAtlanan satırlar:\n": "\n\nSkipped lines:\n", "TL/kg": "TL/kg", "TL/saat": "TL/hour", "TL/adet": "TL/pc",
     "/adet": "/pc", "kayıtlı": "saved",
-    "<span style='color:#b04000'><b>Kaydedilmemiş değişiklik var</b></span>": "<span style='color:#b04000'><b>Unsaved changes</b></span>",
+    "<span style='color:#a05a00'><b>Kaydedilmemiş değişiklik var</b></span>": "<span style='color:#a05a00'><b>Unsaved changes</b></span>",
     # maliyet / rapor
     "Takım Aşınması ve Kırılma Payı": "Tool Wear and Breakage Allowance", "Hammadde": "Raw Material",
     "Özet": "Summary", "Rotalar": "Routes", "Delikler": "Holes", "Tarih": "Date", "Parça Ağırlığı": "Part Weight",
@@ -403,3 +403,109 @@ WORDS = {
     "Canlı Takım": "Live Tool", "Kesme": "Cut-Off", "Alın": "Face", "Tornalama": "Turning", "Frezeleme": "Milling",
     "Boşaltma": "Roughing", "Kontur": "Contour", "Kalan Malzeme": "Rest Material", "İşleme": "Machining",
 }
+
+EXACT.update({
+    "Bu Parça CNC ile Üretiliyor": "This Part Is Made by CNC Machining",
+    "Bu Parça CNC ile Üretiliyor (Ek Proses / Dikkat Gerekli)": "This Part Is Made by CNC Machining (Extra Process / Care Needed)",
+    "Bu Parça Yalnız CNC ile Üretilemez": "This Part Cannot Be Made by CNC Alone",
+    "Ayrıntılar": "Details", "Ayrıntıları Gizle": "Hide Details", "Ayrıntılar için tıklayın": "Click for details",
+    "Tüm yüzeyler ve delikler takımla erişilebilir": "All faces and holes are reachable by tools",
+    "Parçanın içinde kapalı boşluk var: takım ulaşamaz (döküm, 3B baskı ya da parçayı bölüp kaynak/montaj gerekir)":
+        "The part has an enclosed internal void: no tool can reach it (casting, 3D printing or split + weld/assembly needed)",
+    "Serbest form yüzeyler: 3B / 5 eksen frezeleme": "Freeform surfaces: 3D / 5-axis milling",
+})
+TEMPLATES.update({
+    "{} deliğe dışarıdan erişim yönü bulunamadı": "No outside access direction found for {} holes",
+    "{} keskin iç köşe: frezeyle radyussuz olmaz, tel erozyon ek prosesi hesaba katıldı":
+        "{} sharp inner corners: milling leaves a radius, wire EDM added as an extra process",
+    "{} keskin iç köşe takım radyusuyla işlenecek (radyuslu kabul)": "{} sharp inner corners will be cut with the tool radius (radius accepted)",
+    "En küçük iç radyus R{} mm: Ø1 altı mikro takım gerekir": "Smallest inner radius R{} mm: micro tools below Ø1 needed",
+    "{} delik çok derin (L/D > 15): gun drill / derin delik delme gerekir": "{} holes are very deep (L/D > 15): gun drilling needed",
+    "{} eğik erişim yönü: 4/5 eksen ya da açılı bağlama": "{} angled access directions: 4/5-axis or angled fixturing",
+    "En ince et {} mm: titreşim ve deformasyon riski, hafif pasolarla işlenmeli": "Thinnest wall {} mm: chatter and distortion risk, use light passes",
+    "En ince et {} mm": "Thinnest wall {} mm",
+})
+
+EXACT.update({
+    "Kalite Kontrol Saat Ücreti (USD/saat)": "Quality Control Hourly Rate (USD/h)",
+    "CMM Saat Ücreti (USD/saat)": "CMM Hourly Rate (USD/h)",
+    "El Aletiyle Ölçüm Oranı (1 = Her Parça)": "Hand-Gauge Inspection Rate (1 = Every Part)",
+    "CMM Numune Oranı (İlk Parça Hariç)": "CMM Sampling Rate (Excluding First Article)",
+    "Ölçüm ve Kontrol (El Aletleri)": "Inspection (Hand Gauges)",
+    "CMM Ölçümü (Programlama Dahil)": "CMM Inspection (Incl. Programming)",
+    "Hassas İşleme (Tolerans / Yüzey)": "Precision Machining (Tolerance / Surface)",
+})
+
+EXACT.update({
+    # teknik resim
+    "Katı Model": "Solid Model", "Teknik Resim": "Drawing", "Teknik Resim Yükle (PDF)...": "Load Drawing (PDF)...",
+    "Kaldır": "Remove", "Uzaklaştır": "Zoom Out", "Yakınlaştır": "Zoom In", "Sığdır": "Fit",
+    "Sayfayı Sığdır": "Fit Page", "Genel Tolerans:": "General Tolerance:",
+    "ISO 2768-f (İnce)": "ISO 2768-f (Fine)", "ISO 2768-m (Orta)": "ISO 2768-m (Medium)",
+    "ISO 2768-c (Kaba)": "ISO 2768-c (Coarse)", "ISO 2768-v (Çok Kaba)": "ISO 2768-v (Very Coarse)",
+    "Teknik Resim Yükleyin (İsteğe Bağlı)": "Load a Drawing (Optional)",
+    "Başlamak İçin Dosya Sürükleyin": "Drag a File to Start",
+    "STEP Dosyasını Sürükleyin": "Drag a STEP File", "Teknik Resmi (PDF) Sürükleyin": "Drag a Drawing (PDF)",
+    "Katı model: .step / .stp": "Solid model: .step / .stp",
+    "İsteğe bağlı: toleranslara göre daha doğru maliyet": "Optional: more accurate cost from tolerances",
+    "ya da tıklayıp seçin": "or click to choose",
+    "Dosyayı buraya sürükleyin ya da tıklayıp seçin": "Drag the file here or click to choose",
+    "Dosyayı pencerenin herhangi bir yerine de bırakabilirsiniz.": "You can also drop the file anywhere in the window.",
+    "Teknik resim zorunlu değildir. Yüklenirse ölçüler, toleranslar ve ölçüm aletleri maliyete eklenir.":
+        "A drawing is optional. If loaded, dimensions, tolerances and inspection tools are added to the cost.",
+    "Teknik Resim Aç": "Open Drawing", "Ölçü Ekle...": "Add Dimension...", "Değiştir...": "Edit...", "Sil": "Delete",
+    "Resimde bir yazıya tıklayın ya da ölçüyü elle yazın": "Click a text on the drawing or type the dimension",
+    "Resimdeki bir yazıya tıklayarak ölçü ekleyebilirsiniz. Kutu renkleri ölçüm aletini gösterir: yeşil kumpas, mavi mikrometre, turkuaz mastar, turuncu komparatör, kırmızı CMM.":
+        "Click a text on the drawing to add a dimension. Box colours show the inspection tool: green caliper, blue micrometer, teal gauge, orange dial indicator, red CMM.",
+    "Ölçü": "Dimension", "Tür": "Type", "Tolerans": "Tolerance", "Model Özelliği": "Model Feature",
+    "Ölçüm Aleti": "Inspection Tool", "sn/Parça": "s/Part", "Ek İşleme": "Extra Machining",
+    "Doğrusal Ölçü": "Linear Dimension", "Çap": "Diameter", "Geçme (ISO 286)": "Fit (ISO 286)", "Diş": "Thread",
+    "Geometrik Tolerans": "Geometric Tolerance", "Yüzey Pürüzlülüğü": "Surface Roughness",
+    "Doğrusallık": "Straightness", "Düzlemsellik": "Flatness", "Dairesellik": "Circularity",
+    "Silindiriklik": "Cylindricity", "Çizgi Profili": "Profile of a Line", "Yüzey Profili": "Profile of a Surface",
+    "Açısallık": "Angularity", "Diklik": "Perpendicularity", "Paralellik": "Parallelism", "Konum": "Position",
+    "Eş Merkezlilik": "Concentricity", "Simetri": "Symmetry", "Salgı": "Runout", "Toplam Salgı": "Total Runout",
+    "Kumpas": "Caliper", "Mikrometre": "Micrometer", "İç Mikrometre": "Inside Micrometer",
+    "Tampon Mastar": "Plug Gauge", "Çatal Mastar": "Snap Gauge", "Diş Tampon Mastarı": "Thread Plug Gauge",
+    "Komparatör": "Dial Indicator", "Yüzey Pürüzlülük Cihazı": "Surface Roughness Tester",
+    "Görsel Kontrol": "Visual Check", "CMM": "CMM",
+    "Yüzey": "Surface", "Delik Konumları": "Hole Positions", "İç Ölçü / Cep": "Inner Dimension / Pocket",
+    "Genel (Belirtilmeyen Yüzeyler)": "General (Unspecified Surfaces)", "Eşleşmedi": "Not matched",
+    "taşlama / parlatma": "grinding / polishing", "ince finiş pasosu (Ra 0,8)": "fine finishing pass (Ra 0.8)",
+    "finiş pasosu (Ra 1,6)": "finishing pass (Ra 1.6)", "hassas konumlama (tek bağlama)": "precise positioning (single setup)",
+    "taşlama / lepleme": "grinding / lapping", "hassas finiş": "precision finishing", "finiş pasosu": "finishing pass",
+    "hassas bara ile işleme": "precision boring", "raybalama": "reaming", "ince delik finişi": "fine hole finishing",
+    "taşlama": "grinding", "hassas finiş pasosu": "precision finishing pass",
+    "Ölçü / Tolerans": "Dimension / Tolerance", "Resimdeki Yazı": "Text on Drawing", "Simge Ekle": "Insert Symbol",
+    "Tekrar Sayısı (4x gibi)": "Repeat Count (like 4x)", "Otomatik": "Automatic",
+    "Boş bırakılırsa program modelle eşleştirir": "If empty, the program matches it to the model",
+    "Tanınmadı: ±, sapma, geçme (H7), diş (M8), GD&T simgesi ya da Ra yazın.":
+        "Not recognised: type ±, deviation, fit (H7), thread (M8), a GD&T symbol or Ra.",
+    "Otomatik alet": "Automatic tool", "Yazı tolerans olarak tanınmadı.": "The text was not recognised as a tolerance.",
+    "Ölçü Ekle": "Add Dimension", "Bu ölçü tabloya eklensin mi?": "Add this dimension to the table?",
+    "toleranslı ölçü": "toleranced dimensions", "Genel tolerans": "General tolerance",
+    "resimde bulunamadı, varsayılan": "not found on drawing, default",
+    "PDF'te yazı katmanı yok: ölçüleri elle ekleyin.": "The PDF has no text layer: add dimensions manually.",
+    "El aletleriyle ölçüm": "Hand-gauge inspection", "özellik": "features", "programlama": "programming",
+    "Ek işleme": "Extra machining", "Parça başı": "Per part", "adet": "pcs",
+    "Program seçti (Değiştir ile elle seçilebilir)": "Chosen by the program (can be changed with Edit)",
+    "Elle seçildi": "Chosen manually", "STEP PMI toleransları": "STEP PMI tolerances",
+    "Bu PDF'te okunabilir yazı katmanı yok (yazılar çizgi olarak basılmış). Ölçüleri 'Ölçü Ekle...' ile elle girebilirsiniz.":
+        "This PDF has no readable text layer (text is drawn as lines). You can enter dimensions with 'Add Dimension...'.",
+    "Kontrol Planı": "Inspection Plan", "Kontrol Planı (Teknik Resim Toleransları)": "Inspection Plan (Drawing Tolerances)",
+    " (varsayılan)": " (default)", "MALİYET ANALİZİ VE TEKLİF": "COST ANALYSIS AND QUOTE",
+    "CNC Talaşlı İmalat": "CNC Machining", "Parça": "Part", "Tarih": "Date", "uyarı": "warnings",
+    "Program Adı": "Program Name",
+})
+TEMPLATES.update({
+    "Ölçü {} – Düzenle": "Dimension {} – Edit",
+    "{} Delik Ø{}": "{} Holes Ø{}", "Dış Çap Ø{}": "Outer Diameter Ø{}", "Dış Ölçü {} ({} mm)": "Outer Size {} ({} mm)",
+    "{} Dişli Delik ({})": "{} Threaded Holes ({})",
+    "PDF okunamadı:\n{}": "PDF could not be read:\n{}",
+    "{} cm³ talaş · adaptif, kademe {} mm": "{} cm³ chips · adaptive, step-down {} mm",
+    "{} delme + diş frezeleme": "{} drilling + thread milling", "{} diş frezesi": "{} thread mill",
+    "3B görüntü: {} sonrası ara ürün · turuncu: bu işlemde kaldırılan talaş":
+        "3D view: workpiece after {} · orange: chips removed in this operation",
+    "Genel tolerans: {}. Ölçüm aleti tolerans aralığına ve geometrik tolerans türüne göre seçilmiştir; CMM ölçümü ilk parçada tam, sonra numune oranında maliyete eklenmiştir.":
+        "General tolerance: {}. Inspection tools are chosen by tolerance band and geometric tolerance type; CMM inspection is costed in full for the first article, then at the sampling rate.",
+})

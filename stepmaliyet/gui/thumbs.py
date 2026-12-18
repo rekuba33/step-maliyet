@@ -40,13 +40,20 @@ def triangles(shape) -> np.ndarray:
     return np.array(tris) if tris else np.zeros((0, 3, 3))
 
 
-def render(shape, size=(150, 96), color=(176, 184, 196), view=(1.0, -1.0, 1.0)) -> QPixmap:
+def render(shape, size=(150, 96), color=(176, 184, 196), view=(1.0, -1.0, 1.0), extra=None) -> QPixmap:
+    """Yazılımla izometrik çizim. extra=(şekil, renk): üstüne ikinci şekil (ör. kaldırılan talaş, turuncu)."""
     w, h = size
     pm = QPixmap(w, h)
     pm.fill(Qt.transparent)
     T = triangles(shape)
     if len(T) == 0:
         return pm
+    cols = np.tile(np.array(color, float), (len(T), 1))
+    if extra is not None and extra[0] is not None:
+        T2 = triangles(extra[0])
+        if len(T2):
+            T = np.concatenate([T, T2])
+            cols = np.concatenate([cols, np.tile(np.array(extra[1], float), (len(T2), 1))])
     vz = np.array(view, float)
     vz /= np.linalg.norm(vz)
     up = np.array([0, 0, 1.0])
@@ -59,7 +66,7 @@ def render(shape, size=(150, 96), color=(176, 184, 196), view=(1.0, -1.0, 1.0)) 
     n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
     nn = np.linalg.norm(n, axis=1)
     keep = nn > 1e-12
-    P, n, nn = P[keep], n[keep], nn[keep]
+    P, n, nn, cols = P[keep], n[keep], nn[keep], cols[keep]
     n = n / nn[:, None]
     facing = n @ vz
     light = np.array([0.4, 0.3, 1.0]) @ np.array([vx, vy, vz])
@@ -74,11 +81,10 @@ def render(shape, size=(150, 96), color=(176, 184, 196), view=(1.0, -1.0, 1.0)) 
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing, False)
     p.setPen(Qt.NoPen)
-    base = np.array(color, float)
     for i in order:
         if facing[i] < -0.05:
             continue
-        c = np.clip(base * shade[i], 0, 255).astype(int)
+        c = np.clip(cols[i] * shade[i], 0, 255).astype(int)
         qc = QColor(int(c[0]), int(c[1]), int(c[2]))
         p.setBrush(qc)
         p.setPen(qc)

@@ -18,6 +18,7 @@ from ..i18n import t as _t
 from ..analysis import PartAnalysis, analyse_file
 from ..process import MACHINE_NAMES
 from ..settings import MODE_MANUAL, MODE_OPTIMIZED
+from . import theme
 from .common import _item, _table, num, tl
 from .dialogs import ThreadDialog
 from .viewer import Viewer
@@ -92,8 +93,8 @@ class PartPage(QWidget):
         lv.addWidget(self.viewer, 1)
         self.lbl_task = QLabel("")
         self.lbl_task.setWordWrap(True)
-        self.lbl_task.setStyleSheet("background:#fff4d6; color:#6b4a00; border:1px solid #e8c56a; "
-                                    "border-radius:4px; padding:6px 8px; font-weight:bold")
+        theme.style(self.lbl_task, "background:{note_bg}; color:{note_fg}; border:1px solid {note_edge}; "
+                    "border-radius:4px; padding:6px 8px; font-weight:bold")
         self.lbl_task.setVisible(False)
         lv.addWidget(self.lbl_task)
         vb = QHBoxLayout()
@@ -171,6 +172,16 @@ class PartPage(QWidget):
         right = QWidget()
         rv = QVBoxLayout(right)
         rv.setContentsMargins(0, 0, 0, 0)
+        self.lbl_mfg = QLabel("")
+        self.lbl_mfg.setWordWrap(True)
+        self.lbl_mfg.setTextFormat(Qt.RichText)
+        self.lbl_mfg.setCursor(Qt.PointingHandCursor)
+        self.lbl_mfg.setToolTip("Ayrıntılar için tıklayın")
+        self.lbl_mfg.mousePressEvent = lambda e: self.toggle_mfg_details()
+        self.lbl_mfg.setVisible(False)
+        self.mfg = None
+        self.mfg_open = False
+        rv.addWidget(self.lbl_mfg)
         self.tabs = QTabWidget()
         self.tabs.addTab(self._build_part_tab(), "Parça ve Maliyet")
         self.tabs.addTab(self._build_break_tab(), "Maliyet Kırılımı")
@@ -200,6 +211,7 @@ class PartPage(QWidget):
         self.btn_report.clicked.connect(lambda: self.export_report(None))
         self.btn_report.setEnabled(False)
         rb.addWidget(self.btn_report)
+        rb.addSpacing(10)
         rv.addLayout(rb)
         split.addWidget(right)
         split.setStretchFactor(0, 3)
@@ -207,7 +219,15 @@ class PartPage(QWidget):
         split.setSizes([820, 580])
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(split)
+        from .drawing_panel import DrawingPanel
+        self.drawing_panel = DrawingPanel(self)
+        self.drawing_panel.changed.connect(self.on_drawing_changed)
+        self.subtabs = QTabWidget()
+        self.subtabs.setDocumentMode(True)
+        self.subtabs.addTab(split, "Katı Model")
+        self.subtabs.addTab(self.drawing_panel, "Teknik Resim")
+        lay.addWidget(self.subtabs)
+        self.viewer.drop.chosen.connect(self.on_file_chosen)
         self.refresh_choices()
         self.update_report_button()
 
@@ -387,7 +407,7 @@ class PartPage(QWidget):
 
         self.lbl_warn = QLabel("")
         self.lbl_warn.setWordWrap(True)
-        self.lbl_warn.setStyleSheet("color:#a05a00")
+        theme.style(self.lbl_warn, "color:{warn}")
         v.addWidget(self.lbl_warn)
         return w
 
@@ -656,8 +676,10 @@ class PartPage(QWidget):
                 key = f"op:{res.route.name}:{st.op_index}"
                 if key not in cache:
                     shp = self.op_shape(st)
+                    rm = stagemod.op_removed(self.part, res.route, st.op_index)
                     try:
-                        cache[key] = render(shp, (160, 60), (176, 184, 196)) if shp is not None else None
+                        cache[key] = render(shp, (160, 60), (176, 184, 196),
+                                            extra=(rm, (255, 140, 26))) if shp is not None else None
                     except Exception:  # noqa: BLE001
                         cache[key] = None
                 tree.thumbs[k] = cache[key]
@@ -674,11 +696,12 @@ class PartPage(QWidget):
             QApplication.setOverrideCursor(Qt.WaitCursor)
             try:
                 shp = self.op_shape(st)
+                rm = stagemod.op_removed(self.part, self.current_result().route, st.op_index)
             finally:
                 QApplication.restoreOverrideCursor()
-            self.viewer.show_stage(shp, "ara")
+            self.viewer.show_stage(shp, "ara", rm)
             self.select_op_row(st.op_index)
-            self.status(f"3B görüntü: {st.title} sonrası ara ürün", 4000)
+            self.status(f"3B görüntü: {st.title} sonrası ara ürün · turuncu: bu işlemde kaldırılan talaş", 6000)
             return
         self.viewer.show_stage(st.shape, st.kind)
         self.tbl_ops.clearSelection()
@@ -834,6 +857,8 @@ class PartPage(QWidget):
         self.shape = geometry.combine([parts[b][1] for b in bodies])
         self.part = None
         self.evaluation = None
+        self.mfg = None
+        self.lbl_mfg.setVisible(False)
         self.cb_pick.setChecked(False)
         self.btn_add_hole.setChecked(False)
         self.close_measure()
@@ -901,8 +926,19 @@ class PartPage(QWidget):
         self.close_measure()
         self.viewer.show_part(pa, self.cb_stock.isChecked())
         self.fill_part_info()
-        self.fill_corners()
         self.fill_holes()
+        self.fill_corners()
+        if self.drawing_panel.dr is None:       # teknik resim yoksa STEP içindeki PMI toleransları
+            from .. import drawing as D
+            pmi = D.read_pmi(self.step_path)
+            if pmi:
+                self.drawing_panel.dr = D.Drawing(path="", tols=pmi)
+                self.drawing_panel.lbl_file.setText(_t("STEP PMI toleransları"))
+                self.drawing_panel._update_visibility()
+        pa.drawing = self.drawing_panel.dr
+        self.drawing_panel.rematch()
+        self.drawing_panel.refresh()
+        self._drawing_tab_text()
         self.route_name = None
         self.viewer.tree.selected = -1
         self.btn_analyse.setEnabled(False)
@@ -910,6 +946,66 @@ class PartPage(QWidget):
         if not self.cmb_mat.currentData():
             self.status("Malzeme seçin: maliyet malzeme seçilince hesaplanır.")
         self.recalc()
+
+    # ------------------------------------------------------------ teknik resim
+    def on_file_chosen(self, kind: str, path: str):
+        """Boş ekrandaki kartlardan ya da pencereye sürüklenen dosya."""
+        if kind == "pdf" or path.lower().endswith(".pdf"):
+            if self.drawing_panel.load(path):
+                self.subtabs.setCurrentWidget(self.drawing_panel)
+        else:
+            self.load(path)
+
+    def _drawing_tab_text(self):
+        dr = self.drawing_panel.dr
+        self.subtabs.setTabText(1, _t("Teknik Resim") + (f" ({len(dr.tols)})" if dr is not None else ""))
+
+    def on_drawing_changed(self):
+        self._drawing_tab_text()
+        if self.part is not None:
+            self.part.drawing = self.drawing_panel.dr
+            self.recalc()
+            self.drawing_panel._summary()
+
+    def update_mfg(self):
+        """Üretilebilirlik bandı: 'Bu Parça CNC ile Üretiliyor' ya da uyarı."""
+        from .. import manufacturability as mfg
+        if not self.part:
+            self.mfg = None
+            self.lbl_mfg.setVisible(False)
+            return
+        try:
+            self.mfg = mfg.check(self.part)
+        except Exception:  # noqa: BLE001
+            self.mfg = None
+            self.lbl_mfg.setVisible(False)
+            return
+        self.show_mfg()
+
+    def show_mfg(self):
+        from .. import manufacturability as mfg
+        c = self.mfg
+        if c is None:
+            return
+        key = {mfg.CNC: "ok", mfg.CNC_EXTRA: "warnbox", mfg.NOT_CNC: "errbox"}[c.status]
+        icon = {"ok": "✓", "warnbox": "⚠", "errbox": "✕"}[key]
+        n_warn = sum(1 for lv, _ in c.items if lv != "ok")
+        more = _t("Ayrıntıları Gizle") if self.mfg_open else _t("Ayrıntılar")
+        html = f"<b>{icon} {_t(c.title)}</b>"
+        if n_warn:
+            html += f" &nbsp;·&nbsp; {n_warn} {_t('uyarı')}"
+        html += f" &nbsp;<u>{more}</u>"
+        if self.mfg_open:
+            mark = {"ok": "✓", "uyari": "⚠", "hata": "✕"}
+            html += "<br>" + "<br>".join(f"{mark[lv]} {_t(tx)}" for lv, tx in c.items)
+        theme.style(self.lbl_mfg, "QLabel {{ background:{%s_bg}; color:{%s_fg}; border:1px solid {%s_edge}; "
+                                  "border-radius:4px; padding:5px 8px; }}" % (key, key, key))
+        self.lbl_mfg.setText(html)
+        self.lbl_mfg.setVisible(True)
+
+    def toggle_mfg_details(self):
+        self.mfg_open = not self.mfg_open
+        self.show_mfg()
 
     def on_mode_changed(self):
         self.settings.mode = self.cmb_mode.currentData()
@@ -981,6 +1077,7 @@ class PartPage(QWidget):
             self.lbl_summary.setText(f"Hesaplanamadı: {exc}")
             return
         self.evaluation = ev
+        self.drawing_panel._summary()
         t = self.tbl_routes
         t.blockSignals(True)
         t.setRowCount(len(ev.results))
@@ -999,7 +1096,7 @@ class PartPage(QWidget):
         cal = ""
         if ev.mode == MODE_OPTIMIZED:
             cal = f" · {ev.calib.n} kalibrasyon örneği" if ev.calib and ev.calib.n else \
-                " · <span style='color:#a05a00'>kalibrasyon örneği yok, manuel değerler kullanıldı</span>"
+                " · <span style='color:" + theme.css("{warn}") + "'>kalibrasyon örneği yok, manuel değerler kullanıldı</span>"
         self.lbl_summary.setText(
             f"Önerilen: <b>{ev.best.route.name}</b> · Birim Maliyet <b>{tl(ev.best.unit_cost)}</b> · "
             f"Teklif <b>{tl(ev.best.unit_price)}</b><br>Rotalar arası ortalama {tl(ev.average)} "
@@ -1080,6 +1177,7 @@ class PartPage(QWidget):
     def fill_corners(self):
         if not self.part:
             return
+        self.update_mfg()
         t = self.tbl_corners
         t.blockSignals(True)
         cs = self.part.rec.corners
@@ -1193,7 +1291,8 @@ class PartPage(QWidget):
                 "holes": [{"face": h.faces[0], "thread": h.thread, "pitch": h.pitch, "len": h.thread_len,
                            "edited": h.user_edited} for h in pa.rec.holes] if pa else [],
                 "sharp": [c.id for c in pa.rec.corners if c.keep_sharp and not c.user_added] if pa else [],
-                "added_corners": [c.edge for c in pa.rec.corners if c.user_added] if pa else []}
+                "added_corners": [c.edge for c in pa.rec.corners if c.user_added] if pa else [],
+                "drawing": self.drawing_panel.dr.to_dict() if self.drawing_panel.dr is not None else None}
 
     def save_project(self, path: str):
         Path(path).write_text(json.dumps(self.state(), ensure_ascii=False, indent=1), encoding="utf-8")
@@ -1208,6 +1307,16 @@ class PartPage(QWidget):
         bodies = d.get("bodies")
         if bodies is None and d.get("body") is not None:
             bodies = [d["body"]]
+        dd = d.get("drawing")
+        if dd:
+            from .. import drawing as D
+            saved = D.Drawing.from_dict(dd)
+            if saved.path and Path(saved.path).exists():
+                self.drawing_panel.load(saved.path, saved=saved)
+            else:
+                self.drawing_panel.dr = saved
+                self.drawing_panel._update_visibility()
+                self.drawing_panel.refresh()
         self.load(step, bodies, analyse=True)
         pa = self.part
         if pa is None:
@@ -1254,7 +1363,7 @@ class PartPage(QWidget):
 
     def viewer_image(self) -> str | None:
         import tempfile
-        path = str(Path(tempfile.gettempdir()) / "stepmaliyet_view.png")
+        path = str(Path(tempfile.gettempdir()) / f"stepmaliyet_view_{id(self)}.png")
         if self.part is None:
             return None
         self.close_measure()

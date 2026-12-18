@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
-from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QLabel, QMainWindow,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QLabel, QMainWindow,
                                QMessageBox, QTabWidget, QVBoxLayout)
 
 from .. import APP_FULL, APP_NAME, __version__, money, settings as setmod
@@ -213,6 +213,9 @@ class MainWindow(QMainWindow):
             path = u.toLocalFile()
             if path.lower().endswith("." + PROJECT_EXT):
                 self._open_project_path(path)
+            elif path.lower().endswith(".pdf"):
+                p = self.page or self._target_page()
+                p.on_file_chosen("pdf", path)
             else:
                 self._target_page().load(path)
 
@@ -329,7 +332,15 @@ class MainWindow(QMainWindow):
             if path.lower().endswith(".xlsx"):
                 report.write_xlsx_many([p.report_context(with_image=False) for p in pages], path)
             else:
-                report.write_pdf_many([p.report_context(with_image=(p is self.page)) for p in pages], path)
+                cur = self.docs.currentWidget()
+                ctxs = []
+                for p in pages:      # her sekmeyi öne alıp kendi görselini çek
+                    self.docs.setCurrentWidget(p)
+                    for _ in range(4):
+                        QApplication.processEvents()
+                    ctxs.append(p.report_context(with_image=True))
+                self.docs.setCurrentWidget(cur)
+                report.write_pdf_many(ctxs, path)
         except Exception as exc:  # noqa: BLE001
             QMessageBox.critical(self, "Rapor Yazılamadı", f"{exc}\n\n{traceback.format_exc()[-800:]}")
             return

@@ -5,6 +5,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog,
                                QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSpinBox, QVBoxLayout,
                                QWidget)
+from . import theme
 
 
 def _dspin(value, lo=0.0, hi=1e9, dec=2, suffix=""):
@@ -189,7 +190,7 @@ class ThreadDialog(QDialog):
         form.addRow("Diş Boyu", self.length)
         self.warn = QLabel("")
         self.warn.setWordWrap(True)
-        self.warn.setStyleSheet("color:#a05a00")
+        theme.style(self.warn, "color:{warn}")
         form.addRow(self.warn)
         self._thr = thr
         self.name.currentIndexChanged.connect(self._name_changed)
@@ -218,7 +219,7 @@ class ThreadDialog(QDialog):
         form.addRow(bb)
         if not hole.thread:
             hint = QLabel(f"İpucu: Ø{hole.diameter:.1f} için en yakın standart diş {self._guess}.")
-            hint.setStyleSheet("color:#556")
+            theme.style(hint, "color:{muted}")
             form.insertRow(1, hint)
 
     def _name_changed(self):

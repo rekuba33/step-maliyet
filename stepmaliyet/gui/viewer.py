@@ -314,6 +314,7 @@ class Viewer(QWidget):
         self._part = None
         self._stock = None
         self._stage = None
+        self._removed = None
         self._stock_on = True
         self.corner_objs: dict[int, object] = {}
         self.label_objs: dict[int, object] = {}
@@ -331,6 +332,9 @@ class Viewer(QWidget):
         self.lbl_hover.setStyleSheet("background:#1c2230; color:#ffd166; border:1px solid #ffd166; "
                                      "border-radius:4px; padding:2px 6px; font-weight:bold")
         self.lbl_hover.hide()
+        from .drawing_panel import DropZone
+        self.drop = DropZone(("step", "pdf"), "Başlamak İçin Dosya Sürükleyin", self)
+        self.drop.raise_()
 
     def _fallback(self, lay, text):
         lab = QLabel(text + "\n\nHesaplama ve raporlar 3B görüntü olmadan da çalışır.")
@@ -342,6 +346,9 @@ class Viewer(QWidget):
         super().resizeEvent(e)
         self.tree.setGeometry(0, 0, PANEL_W, self.height())
         self.tree.raise_()
+        self.drop.setGeometry(self.rect())
+        if self.drop.isVisible():
+            self.drop.raise_()
         self._place_done()
         self.pop.place()
 
@@ -372,6 +379,7 @@ class Viewer(QWidget):
     # ------------------------------------------------------------------ parça
     def show_shape(self, shape):
         """Analizden önce: STEP modelini yalnız gri katı olarak göster."""
+        self.drop.hide()
         self.analysis = None
         self.pick_corners = False
         self.add_hole_mode = False
@@ -383,6 +391,7 @@ class Viewer(QWidget):
         self.corner_objs.clear()
         self.label_objs.clear()
         self._stage = None
+        self._removed = None
         self._hl_hole = None
         self._stock = None
         self._shape = shape
@@ -419,6 +428,7 @@ class Viewer(QWidget):
         self.corner_objs.clear()
         self.label_objs.clear()
         self._stage = None
+        self._removed = None
         self._hl_hole = None
         G, R = analysis.geom, analysis.rec
         self._shape = G.shape
@@ -750,14 +760,18 @@ class Viewer(QWidget):
             self.ctx.AddOrRemoveSelected(o, True)
 
     # ------------------------------------------------------------------ aşamalar
-    def show_stage(self, shape, kind: str):
-        """İşlem ağacında seçilen hali göster (son: parçanın kendisi)."""
+    def show_stage(self, shape, kind: str, removed=None):
+        """İşlem ağacında seçilen hali göster (son: parçanın kendisi). removed: o işlemin kaldırdığı talaş
+        (turuncu, yarı saydam)."""
         if not self.ok or self.analysis is None:
             return
         ctx = self.ctx
         if self._stage is not None:
             ctx.Remove(self._stage, False)
             self._stage = None
+        if getattr(self, "_removed", None) is not None:
+            ctx.Remove(self._removed, False)
+            self._removed = None
         if kind == "son" or shape is None:
             ctx.Display(self._part, 1, AIS_Shape.SelectionMode_s(TopAbs_FACE), False)
             for o in self.corner_objs.values():
@@ -782,6 +796,13 @@ class Viewer(QWidget):
             ctx.Display(st, 1, -1, False)
             ctx.Deactivate(st)
             self._stage = st
+            if removed is not None:
+                rm = AIS_Shape(removed)
+                rm.SetColor(_rgb(255, 140, 26))
+                rm.SetTransparency(0.45)
+                ctx.Display(rm, 1, -1, False)
+                ctx.Deactivate(rm)
+                self._removed = rm
         self._labels()
         self._activation()
         ctx.UpdateCurrentViewer()

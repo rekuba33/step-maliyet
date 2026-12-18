@@ -194,56 +194,320 @@ def faced_block(R):
 
 
 _TURN_TOOLS = ("Cnmg", "Vnmg", "CNMG", "VNMG", "Kesme Bıçağı", "Kesme bıçağı")
+ALLOW = 0.5          # kaba işleme sonrası bırakılan finiş payı (mm), görselde turuncu kabuk olarak görünür
 
 
 def _op_class(o) -> str:
-    """'hole' (delik), 'turn' (tornalama), 'face_turn', 'square' (blok hazırlama), 'face' (alın frezeleme),
-    'mill' (diğer frezeleme)."""
+    """İşlem sınıfı: hole, face_turn, rough_turn, turn (ince), part_off, square, face, rough, finish, rest, mill."""
     n = o.name.lower()
     if o.holes:
         return "hole"
     if any(t in o.tool for t in _TURN_TOOLS):
-        return "face_turn" if "alın" in n else "turn"
+        if "alın" in n:
+            return "face_turn"
+        if "kesme" in n or "ayırma" in n:
+            return "part_off"
+        if "kaba" in n:
+            return "rough_turn"
+        return "turn"
     if "blok hazırlama" in n or "ölçüye getirme" in n:
         return "square"
     if n.startswith("alın"):
         return "face"
+    if "kaba" in n:
+        return "rough"
+    if "kalan malzeme" in n or "köşe" in n:
+        return "rest"
+    if "ince" in n or "finiş" in n or "kontur" in n:
+        return "finish"
     return "mill"
 
 
-def op_shape(pa, route, k: int):
-    """Rotadaki k. işlemden sonraki ara ürün: ham parçadan başlayıp yapılan işlemlere göre CAD ile kurulur.
+def _tool_radii(o) -> list[float]:
+    """'12'lik Parmak Freze + 6'lık ...' → [6.0, 3.0]"""
+    import re
+    return [float(x.replace(",", ".")) / 2 for x in re.findall(r"(\d+(?:[.,]\d+)?)'", o.tool or "")]
 
-    Delikler yalnız delindikleri işlemden sonra görünür (öncesinde dolu). Hesap önbelleğe alınır.
-    """
+
+def _fuse(a, b):
+    if a is None:
+        return b
+    if b is None:
+        return a
+    fu = BRepAlgoAPI_Fuse(a, b)
+    return fu.Shape() if fu.IsDone() else a
+
+
+def _cut(a, b):
+    if a is None or b is None:
+        return a
+    c = BRepAlgoAPI_Cut(a, b)
+    return c.Shape() if c.IsDone() else a
+
+
+def _common(a, b):
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+    if a is None or b is None:
+        return a
+    c = BRepAlgoAPI_Common(a, b)
+    return c.Shape() if c.IsDone() else a
+
+
+def _unify(shape):
+    try:
+        from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
+        u = ShapeUpgrade_UnifySameDomain(shape, True, True, False)
+        u.Build()
+        return u.Shape()
+    except Exception:  # noqa: BLE001
+        return shape
+
+
+def _volume(shape) -> float:
+    from OCP.BRepGProp import BRepGProp
+    from OCP.GProp import GProp_GProps
+    g = GProp_GProps()
+    BRepGProp.VolumeProperties_s(shape, g)
+    return abs(g.Mass())
+
+
+def corner_fillers(G, R, radius: float):
+    """Keskin iç köşelerde r yarıçaplı takımın bırakacağı malzeme (kare − silindir) katıları."""
+    out = None
+    if radius <= 0.05:
+        return None
+    for c in R.corners:
+        if c.keep_sharp:
+            continue
+        ns = []
+        for fi in c.faces[:2]:
+            f = next((x for x in G.faces if x.index == fi), None)
+            if f is None or f.normal is None:
+                break
+            ns.append(np.asarray(f.normal, float))
+        if len(ns) < 2:
+            continue
+        d = np.asarray(c.direction, float)
+        d /= np.linalg.norm(d) or 1.0
+        n1, n2 = ns
+        if abs(float(n1 @ n2)) > 0.2:
+            continue                       # yalnız ~dik köşeler
+        L = float(c.length)
+        p0 = np.asarray(c.mid, float) - d * L / 2
+        if float(np.cross(d, n1) @ n2) < 0:      # Y = Z × X, n2 yönünde olmalı
+            d = -d
+            p0 = np.asarray(c.mid, float) - d * L / 2
+        try:
+            ax = gp_Ax2(gp_Pnt(*map(float, p0)), gp_Dir(*map(float, d)), gp_Dir(*map(float, n1)))
+            box = BRepPrimAPI_MakeBox(ax, radius, radius, L).Shape()
+            cc = p0 + n1 * radius + n2 * radius
+            cyl = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*map(float, cc - d * 0.01)), gp_Dir(*map(float, d))),
+                                           radius, L + 0.02).Shape()
+            out = _fuse(out, _cut(box, cyl))
+        except Exception:  # noqa: BLE001
+            continue
+    return out
+
+
+def _offset(shape, a: float):
+    """Katıyı a mm büyüt (finiş payı). Başarısızsa None."""
+    try:
+        from OCP.BRepOffset import BRepOffset_Mode
+        from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffsetShape
+        from OCP.GeomAbs import GeomAbs_JoinType
+        mk = BRepOffsetAPI_MakeOffsetShape()
+        mk.PerformByJoin(shape, a, 1e-4, BRepOffset_Mode.BRepOffset_Skin, False, False,
+                         GeomAbs_JoinType.GeomAbs_Intersection)
+        if not mk.IsDone():
+            return None
+        res = mk.Shape()
+        from OCP.BRepCheck import BRepCheck_Analyzer
+        from OCP.TopAbs import TopAbs_SOLID
+        from OCP.TopExp import TopExp_Explorer
+        if not BRepCheck_Analyzer(res).IsValid():
+            return None
+        if res.ShapeType() != TopAbs_SOLID:
+            ex = TopExp_Explorer(res, TopAbs_SOLID)
+            if not ex.More():
+                from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeSolid
+                from OCP.TopoDS import TopoDS
+                try:
+                    res = BRepBuilderAPI_MakeSolid(TopoDS.Shell_s(res)).Solid()
+                except Exception:  # noqa: BLE001
+                    return None
+        return res
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _axial_range(G, R):
+    rel = G.points - R.axis_origin
+    z = rel @ R.axis
+    return float(z.min()), float(z.max())
+
+
+def _bar(R, z0: float, z1: float, radius: float | None = None):
+    """Çubuk ham parçanın eksen boyunca [z0, z1] aralığı (eksen başlangıcına göre)."""
+    if z1 <= z0:
+        return None
+    r = radius if radius is not None else R.stock.dims[0] / 2
+    base = R.axis_origin + R.axis * z0
+    return BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*map(float, base)), gp_Dir(*map(float, R.axis))),
+                                    r, z1 - z0).Shape()
+
+
+def _bar_ends(R):
+    """Ham çubuğun eksen boyunca başı ve sonu (eksen başlangıcına göre)."""
+    c = float((R.stock_center - R.axis_origin) @ R.axis)
+    L = R.stock.dims[1]
+    return c - L / 2, c + L / 2
+
+
+def _turned_grown(G, R, holes, a: float):
+    """Kaba tornalama sonrası: dönel zarf + a mm pay (ham çap ile sınırlı)."""
+    shp = turned_shape(G, R, holes)
+    big = _offset(shp, a) if shp is not None else None
+    if big is None:
+        return shp
+    z0, z1 = _axial_range(G, R)
+    lim = _bar(R, z0 - a, z1 + a)
+    return _common(big, lim) if lim is not None else big
+
+
+def op_state(pa, route, k: int):
+    """Rotadaki k. işlemden sonraki ara ürün (k = -1: ham parça). Her işlem kendi talaşını kaldırır:
+    alın → kaba (finiş payı ve büyük köşe radyusları kalır) → ince (pay alınır) → kalan malzeme (köşeler)
+    → delikler (delindikleri işlemde). Hesap önbelleğe alınır."""
     G, R = pa.geom, pa.rec
     cache = pa.__dict__.setdefault("_stage_shapes", {})
     key = f"op:{route.name}:{k}"
     if key in cache:
         return cache[key]
-    done = route.ops[: k + 1]
-    classes = [_op_class(o) for o in done]
+    if "ham" not in cache:
+        cache["ham"] = stock_shape(R)
+    if k < 0:
+        return cache["ham"]
+    ops = route.ops
+    done = ops[: k + 1]
+    cls = [_op_class(o) for o in done]
+    all_cls = [_op_class(o) for o in ops]
     holes_done = {hid for o in done for hid in o.holes}
     shape = None
     try:
-        if "mill" in classes:
-            shape = filled_part(G, R, holes_done)
-        elif R.part_class == "donel" and "turn" in classes:
-            shape = turned_shape(G, R, holes_done)
-        elif "square" in classes:
-            shape = squared_block(R)
-            if any(c == "hole" for c in classes):
-                shape = filled_part(G, R, holes_done)
-        elif "face" in classes:
-            shape = faced_block(R) if R.part_class != "donel" else stock_shape(R)
-        elif any(c == "hole" for c in classes):
-            shape = filled_part(G, R, holes_done)
+        if R.part_class == "donel" and any(c in ("face_turn", "rough_turn", "turn", "part_off") for c in all_cls):
+            shape = _turn_state(G, R, cls, all_cls, holes_done, cache)
         else:
-            shape = cache.get("ham") or stock_shape(R)
+            shape = _mill_state(pa, G, R, done, cls, all_cls, holes_done, cache)
     except Exception:  # noqa: BLE001
         shape = None
     cache[key] = shape
     return shape
+
+
+def _holes_cut(shape, R, holes_done, only_noncoax: bool = False):
+    for h in R.holes:
+        if h.id in holes_done and not (only_noncoax and h.coaxial):
+            shape = _cut(shape, _hole_cyl(h))
+    return shape
+
+
+def _mill_state(pa, G, R, done, cls, all_cls, holes_done, cache):
+    if "rest" in cls or "mill" in cls or ("finish" in cls and "rest" not in all_cls):
+        return filled_part(G, R, holes_done)
+    if "finish" in cls:
+        # ince işleme: pay alındı, köşelerde ince takımın büyük çapının radyusu kalır; kalan malzeme sonra
+        fin = next(o for o in done if _op_class(o) == "finish")
+        rs = _tool_radii(fin)
+        r = max(rs) if rs else 0.0
+        part = filled_part(G, R, holes_done)
+        return _unify(_fuse(part, corner_fillers(G, R, r)))
+    # blok halleri
+    if "square" in cls:
+        block = squared_block(R)
+    elif "face" in cls:
+        block = faced_block(R)
+    else:
+        block = cache.get("ham") or stock_shape(R)
+    if "rough" in cls:
+        ro = next(o for o in done if _op_class(o) == "rough")
+        rs = _tool_radii(ro)
+        r = max(rs) if rs else 0.0
+        key = f"rough_body:{r}"
+        if key not in cache:
+            part = filled_part(G, R, set())
+            grown = _offset(part, ALLOW)
+            body = _common(grown, block) if grown is not None else part
+            cache[key] = _unify(_fuse(body, corner_fillers(G, R, r + ALLOW)))
+        return _holes_cut(cache[key], R, holes_done)
+    return _holes_cut(block, R, holes_done)
+
+
+def _turn_state(G, R, cls, all_cls, holes_done, cache):
+    z0, z1 = _axial_range(G, R)
+    b0, b1 = _bar_ends(R)
+    rbar = R.stock.dims[0] / 2
+    parted = "part_off" in cls
+    # ön uç: eksenel deliğin açıldığı uç (yoksa eksenin + ucu); ayna tarafı (kuyruk) karşı uçta
+    front_hi = True
+    for h in R.holes:
+        if h.coaxial:
+            hz = float((np.asarray(h.origin) - R.axis_origin) @ R.axis)
+            front_hi = abs(hz - z1) <= abs(hz - z0)
+            break
+    # kesme/ayırma yoksa parça çubuktan kesilmiş kabul edilir: kuyruk hiç yok
+    if parted or "part_off" not in all_cls:
+        tail = None
+    else:
+        tail = _bar(R, b0, z0 - 1e-3, rbar) if front_hi else _bar(R, z1 + 1e-3, b1, rbar)
+    if "turn" in cls or "mill" in cls or "finish" in cls:
+        if "mill" in cls or "finish" in cls:
+            body = filled_part(G, R, holes_done)
+        else:
+            key = "turned:" + ",".join(str(h) for h in sorted(holes_done))
+            if key not in cache:
+                cache[key] = turned_shape(G, R, holes_done)
+            body = cache[key]
+            body = _holes_cut(body, R, holes_done, only_noncoax=True)
+        return _fuse(body, tail) if tail is not None else body
+    if "rough_turn" in cls:
+        key = "turned_grown"
+        if key not in cache:
+            cache[key] = _turned_grown(G, R, set(), ALLOW)
+        body = _holes_cut(cache[key], R, holes_done)
+        return _fuse(body, tail) if tail is not None else body
+    if "face_turn" in cls:
+        body = _bar(R, b0, z1, rbar) if front_hi else _bar(R, z0, b1, rbar)
+        if parted:
+            body = _bar(R, z0, z1, rbar)
+        return _holes_cut(body, R, holes_done)
+    return _holes_cut(cache.get("ham") or stock_shape(R), R, holes_done)
+
+
+def op_shape(pa, route, k: int):
+    """Geriye uyumluluk: k. işlemden sonraki ara ürün."""
+    return op_state(pa, route, k)
+
+
+def op_removed(pa, route, k: int):
+    """k. işlemin kaldırdığı talaş (önceki hal − sonraki hal). Boşsa None."""
+    cache = pa.__dict__.setdefault("_stage_shapes", {})
+    key = f"rm:{route.name}:{k}"
+    if key in cache:
+        return cache[key]
+    before = op_state(pa, route, k - 1)
+    after = op_state(pa, route, k)
+    rm = None
+    if before is not None and after is not None:
+        try:
+            c = BRepAlgoAPI_Cut(before, after)
+            if c.IsDone():
+                rm = c.Shape()
+                if _volume(rm) < 1e-3:
+                    rm = None
+        except Exception:  # noqa: BLE001
+            rm = None
+    cache[key] = rm
+    return rm
 
 
 def build_stages(pa, result, evaluation) -> list[Stage]:

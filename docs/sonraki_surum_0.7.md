@@ -1,4 +1,4 @@
-# Sonraki Sürüm (0.7) İçin Bekleyen İstekler
+# 0.7 İstekleri (Tamamlandı: 0.7.0)
 
 18 Aralık 2026'da kullanıcı yazdı. Bunlar hemen uygulanmayacak; bir sonraki sürüm istendiğinde bu liste de eklenecek.
 

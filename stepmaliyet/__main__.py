@@ -26,6 +26,16 @@ def selftest(out_path: str) -> int:
         except Exception as exc:  # noqa: BLE001
             ok = False
             lines.append(f"HATA {name}: {exc!r}")
+    try:   # teknik resim (QtPdf) ve STEP PMI okuma
+        from . import drawing as D
+        dr = D.read_pdf(str(base.joinpath("ornek_cepli_blok.pdf")))
+        pmi = D.read_pmi(str(base.joinpath("nist_ftc_10_asme1_ap242-e2.stp")))
+        if len(dr.tols) < 8 or not pmi:
+            raise ValueError(f"teknik resim {len(dr.tols)} ölçü, PMI {len(pmi)}")
+        lines.append(f"OK Teknik resim: {len(dr.tols)} tolerans, PMI: {len(pmi)} tolerans")
+    except Exception as exc:  # noqa: BLE001
+        ok = False
+        lines.append(f"HATA teknik resim: {exc!r}")
     try:
         from PySide6.QtCore import QLibraryInfo, QTranslator
         t = QTranslator()

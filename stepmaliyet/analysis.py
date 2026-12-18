@@ -44,6 +44,7 @@ class PartAnalysis:
     body_count: int = 1
     bodies: list = field(default_factory=list)     # montajdan seçilen katıların sırası
     routes: dict[str, list[process.Route]] = field(default_factory=dict)  # malzeme -> rotalar
+    drawing: object = None          # drawing.Drawing (teknik resim / PMI toleransları)
 
     @property
     def name(self) -> str:
@@ -93,12 +94,15 @@ class PartAnalysis:
         if not routes:
             raise ValueError("Fiyat listesinde bu parçaya uygun tezgah yok")
 
+        from .drawing import plan
+        qp = plan(self.drawing) if self.drawing is not None and self.drawing.tols else None
+
         def run(q):
             return sorted((cost_route(r, stock_volume=self.rec.stock.volume, part_volume=self.geom.volume,
                                       part_area=self.geom.area, material=mat, prices=settings.prices,
                                       params=settings.params, qty=q, calib=factors, mode=mode,
                                       corners_sharp=self.sharp_count(), extras_selected=extras,
-                                      stock_factor=self.rec.stock.price_factor)
+                                      stock_factor=self.rec.stock.price_factor, quality=qp)
                            for r in routes), key=lambda c: c.unit_cost)
 
         results = run(qty)

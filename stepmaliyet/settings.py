@@ -46,6 +46,10 @@ class Params:
     tool_life_min: float = 120.0       # L/D <= 3 iken bir takımın kesme ömrü (dk)
     break_rate: float = 0.002          # L/D 3'te kesme dakikası başına kırılma olasılığı (6 mm takım)
     batch_size: int = 200              # bu adetten sonra hazırlık tekrarlanır (parti başına bağlama/sıfırlama)
+    qc_usd_h: float = 25.0             # kalite kontrol (el aletleri) saat ücreti
+    cmm_usd_h: float = 60.0            # CMM saat ücreti (operatör dahil)
+    hand_rate: float = 1.0             # toleranslı ölçülerin el aletiyle ölçülme oranı (1 = her parça)
+    cmm_rate: float = 0.2              # CMM numune oranı (ilk parça her zaman ölçülür)
 
 
 @dataclass

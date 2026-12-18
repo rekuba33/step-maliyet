@@ -147,7 +147,36 @@ def write_xlsx(ctx: ReportContext, path: str):
     for h in ctx.part.rec.holes:
         _ap(w4, [round(h.diameter, 2), round(h.depth, 2), h.thread or "", h.pitch or "",
                    round(h.thread_len, 1) if h.thread else "", "Boydan" if h.through else "Kör"])
+    plan_rows = _control_plan(ctx)
+    if plan_rows:
+        w5 = wb.create_sheet(t("Kontrol Planı"))
+        _ap(w5, plan_rows[0])
+        for c in w5[1]:
+            c.font, c.fill = bold, head
+        for r in plan_rows[1:]:
+            _ap(w5, r)
+        for col, wd in zip("ABCDEFG", (5, 20, 20, 16, 30, 22, 30)):
+            w5.column_dimensions[col].width = wd
     wb.save(path)
+
+
+def _control_plan(ctx) -> list[list[str]]:
+    """Teknik resim / PMI toleranslarından kontrol planı satırları."""
+    dr = getattr(ctx.part, "drawing", None)
+    if dr is None or not getattr(dr, "tols", None):
+        return []
+    from . import drawing as D
+    rows = [["#", "Ölçü", "Tür", "Tolerans", "Model Özelliği", "Ölçüm Aleti", "Ek İşleme"]]
+    for x in dr.tols:
+        m = D.method_of(x)
+        ex, why = D.extra_minutes(x)
+        txt = x.text
+        if x.kind == "gdt":          # simge yazı tipinde olmayabilir: tür sütunu adını verir
+            txt = "".join(ch for ch in txt if ch not in D.GDT and ch != "/").strip() or txt
+        rows.append([str(x.id), (f"{x.count}x " if x.count > 1 and not x.text.lower().startswith(f"{x.count}x") else "")
+                     + txt, t(x.kind_name()), x.tol_text(), t(x.feature) if x.feature else "-",
+                     t(D.METHODS[m][0]), f"{num(ex, 1)} dk · {t(why)}" if ex > 0 else "-"])
+    return rows
 
 
 def write_xlsx_many(ctxs: list[ReportContext], path: str):
@@ -211,17 +240,51 @@ def write_xlsx_many(ctxs: list[ReportContext], path: str):
 
 
 def _fonts():
+    """Rapor yazı tipi: IBM Plex Sans (kurumsal); simgeler için DejaVu yedek."""
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
-    if "DejaVu" not in pdfmetrics.getRegisteredFontNames():
+    if "RS" not in pdfmetrics.getRegisteredFontNames():
         base = resources.files("stepmaliyet.fonts")
         pdfmetrics.registerFont(TTFont("DejaVu", str(base.joinpath("DejaVuSans.ttf"))))
         pdfmetrics.registerFont(TTFont("DejaVu-Bold", str(base.joinpath("DejaVuSans-Bold.ttf"))))
+        pdfmetrics.registerFont(TTFont("RS", str(base.joinpath("IBMPlexSans-Regular.ttf"))))
+        pdfmetrics.registerFont(TTFont("RS-Semi", str(base.joinpath("IBMPlexSans-SemiBold.ttf"))))
+        pdfmetrics.registerFont(TTFont("RS-Bold", str(base.joinpath("IBMPlexSans-Bold.ttf"))))
+        from reportlab.lib.fonts import addMapping
+        addMapping("RS", 0, 0, "RS")
+        addMapping("RS", 1, 0, "RS-Bold")
+        addMapping("RS", 0, 1, "RS")
+        addMapping("RS", 1, 1, "RS-Bold")
+
+
+_CMAP: set[int] | None = None
+
+
+def _has_missing(text: str) -> bool:
+    global _CMAP
+    if _CMAP is None:
+        from reportlab.pdfbase import pdfmetrics
+        _fonts()
+        _CMAP = set(pdfmetrics.getFont("RS").face.charToGlyph)
+    return any(ord(c) > 127 and ord(c) not in _CMAP for c in text)
+
+
+def _sym(text: str) -> str:
+    """Plex'te olmayan simgeleri (⌀, ⌓, ⌖, ✓ ...) DejaVu ile yaz (Paragraph işaretlemesi)."""
+    if not _has_missing(text):
+        return text
+    out = []
+    for ch in text:
+        if ord(ch) > 127 and ord(ch) not in _CMAP:
+            out.append(f'<font name="DejaVu">{ch}</font>')
+        else:
+            out.append(ch)
+    return "".join(out)
 
 
 def _para(text, style, _no=False):
     from reportlab.platypus import Paragraph as _RP
-    return _RP(text if _no else t(text), style)
+    return _RP(_sym(text if _no else t(text)), style)
 
 
 def _pdf_story(ctx: ReportContext, W):
@@ -234,34 +297,39 @@ def _pdf_story(ctx: ReportContext, W):
     _fonts()
     info, cost, routes, ops = _rows(ctx)
     ev = ctx.evaluation
-    h1 = ParagraphStyle("h1", fontName="DejaVu-Bold", fontSize=18, leading=22, spaceAfter=2, alignment=1)
-    hname = ParagraphStyle("hn", fontName="DejaVu-Bold", fontSize=12, leading=15, spaceAfter=8, alignment=1,
+    h1 = ParagraphStyle("h1", fontName="RS-Bold", fontSize=18, leading=22, spaceAfter=2, alignment=1)
+    hname = ParagraphStyle("hn", fontName="RS-Bold", fontSize=12, leading=15, spaceAfter=8, alignment=1,
                            textColor=colors.HexColor("#2f3b52"))
-    h2 = ParagraphStyle("h2", fontName="DejaVu-Bold", fontSize=11, leading=14, spaceBefore=8, spaceAfter=4,
+    h2 = ParagraphStyle("h2", fontName="RS-Bold", fontSize=11, leading=14, spaceBefore=6, spaceAfter=3,
                         keepWithNext=1)
-    body = ParagraphStyle("b", fontName="DejaVu", fontSize=9, leading=12)
+    body = ParagraphStyle("b", fontName="RS", fontSize=9, leading=12)
     center = ParagraphStyle("c", parent=body, alignment=1)
-    small = ParagraphStyle("s", fontName="DejaVu", fontSize=7.5, leading=10, textColor=colors.grey)
+    small = ParagraphStyle("s", fontName="RS", fontSize=7.5, leading=10, textColor=colors.grey)
+    cell = ParagraphStyle("cell", fontName="RS", fontSize=8.5, leading=10.5)
+    cell_bold = ParagraphStyle("cellb", parent=cell, fontName="RS-Bold")
+    from reportlab.platypus import Paragraph as _RP
 
     def tbl(data, widths, right_cols=(), bold_last=0):
         data = [[t(c) if isinstance(c, str) else c for c in row] for row in data]
+        data = [[_RP(_sym(_esc(c)), cell_bold if r == 0 else cell) if isinstance(c, str) and _has_missing(c) else c
+                 for c in row] for r, row in enumerate(data)]
         tb = Table(data, colWidths=widths, repeatRows=1)
-        st = [("FONTNAME", (0, 0), (-1, -1), "DejaVu"), ("FONTSIZE", (0, 0), (-1, -1), 8.5),
-              ("FONTNAME", (0, 0), (-1, 0), "DejaVu-Bold"), ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#DDE3EC")),
+        st = [("FONTNAME", (0, 0), (-1, -1), "RS"), ("FONTSIZE", (0, 0), (-1, -1), 8.5),
+              ("FONTNAME", (0, 0), (-1, 0), "RS-Bold"), ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#DDE3EC")),
               ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#B8C0CC")),
               ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
               ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2)]
         for c in right_cols:
             st.append(("ALIGN", (c, 0), (c, -1), "RIGHT"))
         for i in range(bold_last):
-            st.append(("FONTNAME", (0, -1 - i), (-1, -1 - i), "DejaVu-Bold"))
+            st.append(("FONTNAME", (0, -1 - i), (-1, -1 - i), "RS-Bold"))
         tb.setStyle(TableStyle(st))
         return tb
 
     b = ctx.chosen
     s = [PartMark(ctx.part.name), _para("TEKLİF ÖZETİ", h1), _para(_esc(ctx.part.name), hname, _no=True),
          _para(f"Rota: <b>{b.route.name}</b> · Birim Maliyet <b>{tl(b.unit_cost)}</b> · "
-                   f"Teklif Birim Fiyatı <b>{tl(b.unit_price)}</b> ({ctx.qty} adet)", center), Spacer(1, 6)]
+                   f"Teklif Birim Fiyatı <b>{tl(b.unit_price)}</b> ({ctx.qty} adet)", center), Spacer(1, 4)]
     info_t = tbl([["Bilgi", ""]] + [[k, _para(v, body)] for k, v in info], [38 * mm, None])
     if ctx.image:
         try:
@@ -287,7 +355,24 @@ def _pdf_story(ctx: ReportContext, W):
                  [W - 105 * mm, 25 * mm, 40 * mm, 40 * mm], (1, 2, 3)))
     lo, hi = ev.low_high
     s.append(_para(f"Rotalar arası ortalama {tl(ev.average)}, aralık {tl(lo)} – {tl(hi)}.", body))
-    s.append(Spacer(1, 8))
+    plan_rows = _control_plan(ctx)
+    if plan_rows:
+        dr = ctx.part.drawing
+        s.append(_para("Kontrol Planı (Teknik Resim Toleransları)", h2))
+        pc = ParagraphStyle("pc", fontName="RS", fontSize=7.5, leading=9)
+        pcb = ParagraphStyle("pcb", parent=pc, fontName="RS-Bold")
+        data = [[_RP(_sym(_esc(c if r == 0 else c)), pcb if r == 0 else pc) for c in row]
+                for r, row in enumerate([[t(c) for c in plan_rows[0]]] + plan_rows[1:])]
+        ptb = Table(data, colWidths=[8 * mm, 24 * mm, 25 * mm, 23 * mm, None, 25 * mm, 31 * mm], repeatRows=1)
+        ptb.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#DDE3EC")),
+                                 ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#B8C0CC")),
+                                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                                 ("TOPPADDING", (0, 0), (-1, -1), 1.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5)]))
+        s.append(ptb)
+        gen = f"ISO 2768-{dr.general}" + ("" if dr.general_found else t(" (varsayılan)"))
+        s.append(_para(f"Genel tolerans: {gen}. Ölçüm aleti tolerans aralığına ve geometrik tolerans türüne göre "
+                       f"seçilmiştir; CMM ölçümü ilk parçada tam, sonra numune oranında maliyete eklenmiştir.", small))
+    s.append(Spacer(1, 3))
     s.append(_para("Süreler talaş hacmi, işlenen alan ve delik ölçülerinden tahmin edilmiştir; takım yolu "
                        "(CAM) hesabı değildir. Keskin bırakılmış iç köşeler, işaretlenmedikçe minimum radyusla "
                        "işlenmiş kabul edilir.", small))
@@ -352,23 +437,58 @@ def _numbered_canvas():
         def _decorate(self, n):
             w, h = self._pagesize
             self.saveState()
-            top = h - 12 * mm
+            x0, x1 = 16 * mm, w - 16 * mm
+            top, bot = h - 9 * mm, h - 29 * mm           # başlık tablosu
+            xa, xb = x0 + 56 * mm, x1 - 58 * mm            # sütun sınırları
+            ym = (top + bot) / 2
+            line = colors.HexColor("#8C97A8")
+            self.setFillColor(colors.HexColor("#F4F6F9"))
+            self.rect(x0, bot, x1 - x0, top - bot, stroke=0, fill=1)
+            self.setStrokeColor(line)
+            self.setLineWidth(0.6)
+            self.rect(x0, bot, x1 - x0, top - bot, stroke=1, fill=0)
+            self.line(xa, bot, xa, top)
+            self.line(xb, bot, xb, top)
+            self.line(xb, ym, x1, ym)
+            # sol hücre: logo + ad
             if logo is not None:
-                self.drawImage(logo, 16 * mm, top - 2.5 * mm, 9 * mm, 9 * mm, mask="auto",
+                self.drawImage(logo, x0 + 2.5 * mm, bot + 2 * mm, 16 * mm, 16 * mm, mask="auto",
                                preserveAspectRatio=True)
-            self.setFont("DejaVu-Bold", 10)
             self.setFillColor(colors.HexColor("#1c2230"))
-            self.drawString(27 * mm, top + 1 * mm, "RS MAP")
-            self.setFont("DejaVu", 8)
-            self.setFillColor(colors.HexColor("#5a6478"))
-            self.drawRightString(w - 16 * mm, top + 3 * mm, self._rs_part or "")
-            self.drawRightString(w - 16 * mm, top - 1 * mm, t(f"Tarih: {today}"))
+            self.setFont("RS-Bold", 15)
+            self.drawString(x0 + 21 * mm, ym + 0.8 * mm, "RS MAP")
+            self.setFont("RS", 7.5)
+            self.setFillColor(colors.HexColor("#4a5468"))
+            self.drawString(x0 + 21 * mm, ym - 4 * mm, t("RS Maliyet Analiz Programı"))
+            # orta hücre: belge adı
+            self.setFillColor(colors.HexColor("#1c2230"))
+            self.setFont("RS-Bold", 12.5)
+            self.drawCentredString((xa + xb) / 2, ym + 0.6 * mm, t("MALİYET ANALİZİ VE TEKLİF"))
+            self.setFont("RS", 7.5)
+            self.setFillColor(colors.HexColor("#4a5468"))
+            self.drawCentredString((xa + xb) / 2, ym - 4.2 * mm, t("CNC Talaşlı İmalat"))
+            # sağ hücreler: parça adı / tarih
+            def cell(label, value, yc):
+                self.setFont("RS", 7)
+                self.setFillColor(colors.HexColor("#5a6478"))
+                self.drawString(xb + 2.5 * mm, yc + 1.2 * mm, t(label))
+                fs = 9.5
+                maxw = x1 - xb - 5 * mm
+                while fs > 6 and self.stringWidth(value, "RS-Semi", fs) > maxw:
+                    fs -= 0.5
+                self.setFont("RS-Semi", fs)
+                self.setFillColor(colors.HexColor("#1c2230"))
+                self.drawString(xb + 2.5 * mm, yc - 2.8 * mm, value)
+            cell("Parça", self._rs_part or "-", ym + (top - ym) / 2)
+            cell("Tarih", today, bot + (ym - bot) / 2)
+            # alt bilgi
             self.setStrokeColor(colors.HexColor("#B8C0CC"))
             self.setLineWidth(0.5)
-            self.line(16 * mm, top - 4 * mm, w - 16 * mm, top - 4 * mm)
-            self.line(16 * mm, 12 * mm, w - 16 * mm, 12 * mm)
-            self.drawString(16 * mm, 8 * mm, t("RS MAP (RS Maliyet Analiz Programı) ile hazırlanmıştır"))
-            self.drawRightString(w - 16 * mm, 8 * mm, t(f"Sayfa {self._pageNumber} / {n}"))
+            self.line(x0, 12 * mm, x1, 12 * mm)
+            self.setFont("RS", 7.5)
+            self.setFillColor(colors.HexColor("#5a6478"))
+            self.drawString(x0, 8 * mm, t("RS MAP (RS Maliyet Analiz Programı) ile hazırlanmıştır"))
+            self.drawRightString(x1, 8 * mm, t(f"Sayfa {self._pageNumber} / {n}"))
             self.restoreState()
 
     return NumberedCanvas
@@ -379,7 +499,7 @@ def _doc(path, title):
     from reportlab.lib.units import mm
     from reportlab.platypus import SimpleDocTemplate
     _fonts()
-    doc = SimpleDocTemplate(path, pagesize=A4, leftMargin=16 * mm, rightMargin=16 * mm, topMargin=22 * mm,
+    doc = SimpleDocTemplate(path, pagesize=A4, leftMargin=16 * mm, rightMargin=16 * mm, topMargin=35 * mm,
                             bottomMargin=18 * mm, title=title, author="RS MAP – RS Maliyet Analiz Programı")
     return doc, A4[0] - 32 * mm
 
@@ -397,7 +517,7 @@ def write_pdf_many(ctxs: list[ReportContext], path: str):
     from reportlab.platypus import PageBreak, Paragraph, Spacer, Table, TableStyle
     _fonts()
     doc, W = _doc(path, t("Toplu teklif"))
-    h1 = ParagraphStyle("h1", fontName="DejaVu-Bold", fontSize=16, leading=20, spaceAfter=6)
+    h1 = ParagraphStyle("h1", fontName="RS-Bold", fontSize=16, leading=20, spaceAfter=6)
     rows = [["Parça", "Malzeme", "Adet", "Rota", "Birim Maliyet", "Teklif", "Toplam Teklif"]]
     total = 0.0
     for c in ctxs:
@@ -409,8 +529,8 @@ def write_pdf_many(ctxs: list[ReportContext], path: str):
     rows = [[t(c) if isinstance(c, str) and i != 0 or r == 0 or c == "Toplam" else c for i, c in enumerate(row)]
             for r, row in enumerate(rows)]
     tb = Table(rows, colWidths=[None, 20 * mm, 12 * mm, 40 * mm, 25 * mm, 25 * mm, 28 * mm], repeatRows=1)
-    tb.setStyle(TableStyle([("FONTNAME", (0, 0), (-1, -1), "DejaVu"), ("FONTSIZE", (0, 0), (-1, -1), 8),
-                           ("FONTNAME", (0, 0), (-1, 0), "DejaVu-Bold"), ("FONTNAME", (0, -1), (-1, -1), "DejaVu-Bold"),
+    tb.setStyle(TableStyle([("FONTNAME", (0, 0), (-1, -1), "RS"), ("FONTSIZE", (0, 0), (-1, -1), 8),
+                           ("FONTNAME", (0, 0), (-1, 0), "RS-Bold"), ("FONTNAME", (0, -1), (-1, -1), "RS-Bold"),
                            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#DDE3EC")),
                            ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#B8C0CC")),
                            ("ALIGN", (2, 0), (2, -1), "RIGHT"), ("ALIGN", (4, 0), (-1, -1), "RIGHT")]))

@@ -192,7 +192,15 @@ Program açılırken logo ve yükleme animasyonu gösterilir; 3B çekirdeği bu 
 
 ## İşlem Ağacında İşlemler ve Ara Ürünler
 
-Tezgah kutusunun sağ üstündeki **▾ N** düğmesi o tezgahtaki N işlemi kutunun altına açar. Bir işleme tıklayınca **o işlemden sonraki ara ürün** 3B'de görünür (ör. alın frezeleme sonrası blok, kaba boşaltma sonrası cep açılmış ama delikler henüz yok, delme sonrası bitmiş parça). Ara ürünler CAD çıkarma/birleştirme ile hesaplanır.
+Tezgah kutusunun sağ üstündeki **▾ N** düğmesi o tezgahtaki N işlemi kutunun altına açar. Bir işleme tıklayınca **o işlemden sonraki ara ürün** 3B'de görünür; **o işlemde kaldırılan talaş turuncu, yarı saydam** gösterilir. Her işlem kendi talaşını alır:
+
+- Alın frezeleme / alın tornalama: üst-alt yüz ya da çubuk ucu.
+- Kaba boşaltma / kaba tornalama: cep ve dış kontur, 0,5 mm finiş payı ve büyük takımın köşe radyusları kalır.
+- İnce kontur / ince tornalama: finiş payı alınır.
+- Kalan malzeme (köşe): küçük takımla köşelerde kalan malzeme.
+- Delme: delik o işlemde açılır. Kesme/ayırma: çubuk kuyruğu ayrılır.
+
+Ara ürünler CAD çıkarma/birleştirme ile hesaplanır.
 
 ## Derin İşleme ve Takım Gideri
 
@@ -206,10 +214,60 @@ Tezgah kutusunun sağ üstündeki **▾ N** düğmesi o tezgahtaki N işlemi kut
 - **Parti Büyüklüğü** (varsayılan 200): bu adetten sonra hazırlık tekrarlanır.
 - Gerçek tekliflerinize uymak için kalibrasyona farklı adetlerde örnek girin (bkz. Kalibrasyon).
 
-## Rapor (0.6)
+## Rapor
 
-PDF raporun ilk sayfasında ortada **TEKLİF ÖZETİ** başlığı ve altında parça adı, solda bitmiş parçanın renksiz izometrik görseli vardır. Her sayfada köşede program logosu ve adı, parça adı, tarih ve *Sayfa X / Y* yazar; bir başlık sayfa sonunda tek başına kalmaz, sonraki sayfaya geçer. İşlem listesi ve hesap modu satırı rapordan çıkarıldı (Excel'deki İşlemler sayfası duruyor).
+PDF raporun ilk sayfasında ortada **TEKLİF ÖZETİ** başlığı ve altında parça adı, solda bitmiş parçanın renksiz izometrik görseli vardır. Her sayfanın üstünde tablo düzeninde bir başlık vardır: solda büyük logo ve RS MAP, ortada belge adı, sağda alt alta parça adı ve tarih. Yazı tipi IBM Plex Sans'tır. Teknik resim yüklendiyse rapora **Kontrol Planı** (ölçü, tolerans, ölçüm aleti, ek işleme) eklenir. Toplu raporda her parçanın kendi görseli vardır. Her sayfanın altında *Sayfa X / Y* yazar; bir başlık sayfa sonunda tek başına kalmaz, sonraki sayfaya geçer. İşlem listesi ve hesap modu satırı rapordan çıkarıldı (Excel'deki İşlemler sayfası duruyor).
 
 ## Kaldırma
 
 *Denetim Masası → Programlar ve Özellikler* (ya da *Ayarlar → Uygulamalar*) listesinde **RS MAP**'yi seçip Kaldır deyin. Program klasörü tamamen silinir; ayarlarınız (%APPDATA%\StepMaliyet) korunur.
+
+## Başlarken: Sürükle-Bırak
+
+Program açıldığında 3B ekranda iki kart görünür: **STEP Dosyasını Sürükleyin** ve **Teknik Resmi (PDF) Sürükleyin**. Dosyayı karta (ya da pencerenin herhangi bir yerine) bırakın ya da karta tıklayıp seçin.
+
+## Teknik Resim (İsteğe Bağlı)
+
+Her parça sekmesinin altında iki alt sekme vardır: **Katı Model** ve **Teknik Resim**. Teknik resim zorunlu değildir; yüklenirse maliyet toleranslara göre hesaplanır.
+
+1. *Teknik Resim → Teknik Resim Yükle (PDF)* ya da PDF'i sürükleyin.
+2. Program PDF'in yazı katmanından toleranslı ölçüleri bulur ve resim üzerinde renkli kutuyla işaretler:
+   - ± tolerans (25 ±0,02), sapma (40 +0,05/0), ISO 286 geçme (Ø10 H7, Ø20 h6), diş (M8-6H),
+   - geometrik tolerans (⌓ profil, ⌖ konum, ⏥ düzlemsellik, ⟂ diklik, ∥ paralellik, ◎ eş merkezlilik, ↗ salgı ...),
+   - yüzey pürüzlülüğü (Ra 1,6) ve genel tolerans sınıfı (ISO 2768-m).
+3. Ölçüler modelle eşleştirilir (delik çapı, dış ölçü, dönel çap).
+4. Her ölçüye **ölçüm aleti** atanır:
+
+   | Tolerans | Alet |
+   |---|---|
+   | ±0,05 ve üstü (aralık ≥ 0,1) | Kumpas |
+   | aralık 0,02–0,1 | Mikrometre / iç mikrometre |
+   | aralık < 0,02 | CMM |
+   | Geçme (H7, h6) | Tampon / çatal mastar |
+   | Diş | Diş tampon mastarı |
+   | Düzlemsellik, diklik, paralellik ≥ 0,02; salgı, silindiriklik ≥ 0,01 | Komparatör |
+   | Profil, konum, eş merkezlilik, simetri, açısallık | CMM |
+   | Ra < 3,2 | Yüzey pürüzlülük cihazı |
+
+5. Maliyet kırılımına eklenen satırlar:
+   - **Ölçüm ve Kontrol (El Aletleri)**: el aleti süreleri × kalite kontrol saat ücreti.
+   - **CMM Ölçümü (Programlama Dahil)**: CMM programlama (iş başına) + ölçüm; ilk parça tam, sonra numune oranında. Adet arttıkça parça başı düşer.
+   - **Hassas İşleme (Tolerans / Yüzey)**: sıkı toleranslar için finiş pasosu, raybalama, hassas bara, taşlama; Ra 1,6 / 0,8 / 0,4 için ek pasolar.
+6. Resimdeki bir yazıya tıklayarak ölçü ekleyebilir, satıra çift tıklayıp yazıyı, tekrar sayısını, ölçüm aletini ya da model özelliğini değiştirebilirsiniz. Yazıları çizgi olarak basılmış PDF'lerde ölçüler **Ölçü Ekle...** ile elle girilir.
+
+Saat ücretleri ve numune oranları *Ayarlar → Maliyetler → Hesap Parametreleri*'ndedir (Kalite Kontrol, CMM, El Aletiyle Ölçüm Oranı, CMM Numune Oranı). Teknik resim ve düzenlemeler analiz dosyasına (.smaliyet) kaydedilir.
+
+**STEP PMI:** STEP dosyası AP242 anlamsal PMI (toleranslar modelin içinde) taşıyorsa ve teknik resim yüklenmediyse toleranslar doğrudan modelden okunur.
+
+## Üretilebilirlik Uyarısı
+
+Analizden sonra sağ üstte bir bant çıkar: **Bu Parça CNC ile Üretiliyor** (yeşil), ek proses / dikkat gerekiyorsa sarı, yalnız CNC ile üretilemiyorsa kırmızı. Tıklayınca ayrıntılar açılır: kapalı iç boşluk, erişilemeyen delik, keskin kalacak köşe (tel erozyon), çok küçük iç radyus, çok ince et, çok derin delik.
+
+## Fusion 360 CAM'den Alınanlar
+
+Süre modeli Autodesk Fusion 360 CAM işlem mantığına göre iyileştirildi:
+
+- **Adaptif boşaltma** (2D/3D Adaptive Clearing): derin ceplerde optimum yük (%15 D) ve takım boyu kadar kademe ile talaş incelmesi; cep derinliği takım çapını aştıkça kaba boşaltma süresi en çok %40 kısalır. CNC dik işleme ve 5 eksende uygulanır.
+- **Delme çevrimleri**: L/D > 3 talaş kırma, > 5 gagalama, > 10 derin delik.
+- **Diş frezeleme** (Thread): M20 ve üstü dişlerde kılavuz yerine helisel diş frezeleme.
+- Kaba işlemede finiş payı (stock to leave) ve kalan malzeme (rest machining) işlemleri ara ürünlerde görünür.

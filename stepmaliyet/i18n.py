@@ -15,6 +15,7 @@ _exact: dict[str, str] | None = None
 _templates: list[tuple[re.Pattern, str]] | None = None
 _generic: list[tuple[re.Pattern, str]] = []
 _words: list[tuple[re.Pattern, str]] | None = None
+_COLOR = re.compile(r"color:#(?:a05a00|f0b050|be3228|f06e64)", re.I)   # temaya bağlı uyarı renkleri
 _cache: dict[str, str] = {}
 _outputs: set[str] = set()      # üretilmiş İngilizce metinler: tekrar çevrilmez
 
@@ -75,7 +76,13 @@ def t(s):
     if s in _outputs:
         return s
     _load()
-    out = _translate(s, 0)
+    cols = _COLOR.findall(s)
+    if cols:          # tema renkleri metnin anahtarını değiştirmesin
+        out = _translate(_COLOR.sub("color:#a05a00", s), 0)
+        it = iter(cols)
+        out = _COLOR.sub(lambda m: next(it, m.group(0)), out)
+    else:
+        out = _translate(s, 0)
     if len(_cache) > 20000:
         _cache.clear()
         _outputs.clear()

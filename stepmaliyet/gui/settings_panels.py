@@ -12,6 +12,7 @@ from ..analysis import analyse_file
 from ..prices import Extra, Machine, Material
 from ..process import MACHINE_NAMES
 from ..settings import MODE_MANUAL
+from . import theme
 from .common import _item, _table, num, tl
 from .dialogs import FieldDialog, SampleDialog
 
@@ -113,7 +114,7 @@ class PricesPanel(_Panel):
         pb = self.settings.prices
         p = self.settings.params
         self.lbl_source.setText(
-            f"Kaynak: <b>{pb.source}</b>" + ("  ·  <span style='color:#b04000'><b>Kaydedilmemiş değişiklik "
+            f"Kaynak: <b>{pb.source}</b>" + ("  ·  <span style='color:" + theme.css("{up}") + "'><b>Kaydedilmemiş değişiklik "
                                               "var</b></span>" if self.win.dirty else "  ·  kayıtlı")
             + f"<br>Ayar dosyası: {setmod.settings_path()}")
         gen = [("Gösterim Para Birimi", {"TL": "TL", "EUR": "Euro (€)", "USD": "Dolar ($)"}[self.settings.currency],
@@ -166,7 +167,11 @@ class PricesPanel(_Panel):
                ("Takım Fiyatı: Çap Başına (USD/mm)", "tool_usd_per_mm"),
                ("Takım Ömrü, L/D ≤ 3 (dk kesme)", "tool_life_min"),
                ("Takım Kırılma Oranı (L/D 3'te, dk başına)", "break_rate"),
-               ("Parti Büyüklüğü: Hazırlık Tekrarı (adet, 0 = yok)", "batch_size")]
+               ("Parti Büyüklüğü: Hazırlık Tekrarı (adet, 0 = yok)", "batch_size"),
+               ("Kalite Kontrol Saat Ücreti (USD/saat)", "qc_usd_h"),
+               ("CMM Saat Ücreti (USD/saat)", "cmm_usd_h"),
+               ("El Aletiyle Ölçüm Oranı (1 = Her Parça)", "hand_rate"),
+               ("CMM Numune Oranı (İlk Parça Hariç)", "cmm_rate")]
         t = self.tbl_params
         t.setRowCount(len(prm) + 1)
         for i, (lab, key) in enumerate(prm):

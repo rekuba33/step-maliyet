@@ -86,7 +86,7 @@ def setup_count(qty: int, params) -> int:
 def cost_route(route: Route, *, stock_volume: float, part_volume: float, part_area: float, material, prices,
                params, qty: int, calib: dict[str, float] | None = None, mode: str = "manuel",
                corners_sharp: int = 0, extras_selected: list[str] | None = None,
-               stock_factor: float = 1.0) -> CostResult:
+               stock_factor: float = 1.0, quality=None) -> CostResult:
     qty = max(1, int(qty))
     kg, mat = material_cost(stock_volume, material, prices, stock_factor)
     lines = []
@@ -117,6 +117,10 @@ def cost_route(route: Route, *, stock_volume: float, part_volume: float, part_ar
     tc = tool_cost(route, material, prices, params)
     if tc > 0:
         extras.append(("Takım Aşınması ve Kırılma Payı", tc))
+    if quality is not None and not quality.empty:      # teknik resim: ölçüm ve hassas işleme
+        from .drawing import quality_cost
+        main = max(lines, key=lambda l: l.run_min) if lines else None
+        extras += quality_cost(quality, qty, params, prices, main.rate if main else 0.0)
     part_kg = part_volume / 1e6 * material.density
     for code in extras_selected or []:
         e = prices.extras.get(code)

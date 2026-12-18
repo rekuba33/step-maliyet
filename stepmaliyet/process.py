@@ -56,6 +56,9 @@ def ld_factor(ld: float) -> float:
     return 1.0 if ld <= 3 else (3.0 / ld) ** 1.5
 
 
+ADAPTIVE = ("DIK", "BESEKSEN")      # CAM ile adaptif boşaltma yapılan CNC tezgahlar
+
+
 def _rest_minutes(d: float, r_from: float, L: float, mach: float) -> float:
     """Köşede kalan malzemeyi d çaplı takımla, r_from yarıçaplı kavisten L derinliğe kadar alma süresi."""
     f = ld_factor(L / max(d, 0.5))
@@ -140,9 +143,36 @@ def _drill_minutes(d: float, depth: float, vc: float, max_rpm: float, mach: floa
     f = 0.015 * d + 0.03                      # mm/dev
     L = depth + 0.3 * d + 2.0
     t = L / (f * n)
-    if depth / max(d, 0.1) > 5:
-        t *= 1.6                              # derin delik: gagalama
+    ld = depth / max(d, 0.1)
+    # Fusion 360 Drill çevrimleri: L/D > 3 talaş kırma (G73), > 5 gagalama (G83), > 10 derin delik
+    if ld > 10:
+        t *= 2.2
+    elif ld > 5:
+        t *= 1.6
+    elif ld > 3:
+        t *= 1.25
     return t + 0.15                           # punta + pah
+
+
+def adaptive_factor(depth: float, d: float) -> float:
+    """Adaptif boşaltma (Fusion 360 2D/3D Adaptive Clearing) süre çarpanı, klasik cebe göre.
+
+    Klasik cep: ae = %50 D, ap = %50 D. Adaptif: ae = optimum yük %15 D, ap = cep derinliği (en çok 2 D),
+    talaş incelmesi ile ilerleme ×1,40 (fz / (2·√(ae/D·(1 − ae/D)))). Talaş hacmi oranı ≈ 0,84 · min(ap/D, 2).
+    Sığ ceplerde fark yok (1,0); derin ceplerde en çok %40 kısalır.
+    """
+    if d <= 0 or depth <= 0:
+        return 1.0
+    ratio = 0.84 * min(depth / d, 2.0)
+    return max(0.6, 1.0 / ratio) if ratio > 1.0 else 1.0
+
+
+def _thread_mill_minutes(d_nom: float, pitch: float, thread_len: float, mach: float) -> float:
+    """Diş frezeleme (Fusion 360 Thread): helisel yol, büyük dişlerde kılavuz yerine."""
+    turns = thread_len / max(pitch, 0.25)
+    path = math.pi * d_nom * turns
+    vf = 450 * math.sqrt(mach)                # mm/dk
+    return 2 * path / vf + 0.3                # kaba + finiş geçişi
 
 
 def _tap_minutes(d_nom: float, pitch: float, thread_len: float, mach: float) -> float:
@@ -178,11 +208,15 @@ def _hole_ops(holes, machine: str, setup_no: int, mach: float, rapid: float,
             else:
                 t += _drill_minutes(d, h.depth, vc, rpm, mach)
                 tools.add(("matkap", d))
-            if thread:
+            if thread and _nominal(thread) >= 20:
+                t += _thread_mill_minutes(_nominal(thread), h.pitch, h.thread_len or h.depth, mach)
+                tools.add(("diş frezesi", thread))
+            elif thread:
                 t += _tap_minutes(_nominal(thread), h.pitch, h.thread_len or h.depth, mach)
                 tools.add(("kılavuz", thread))
         t *= 1 + rapid
-        name = f"{thread}×{hs[0].pitch:g} delme + kılavuz" if thread else ("Delik (frezeyle büyütme)" if d > 25 else "Delme")
+        tm = bool(thread) and _nominal(thread) >= 20
+        name = f"{thread}×{hs[0].pitch:g} delme + {'diş frezeleme' if tm else 'kılavuz'}" if thread else ("Delik (frezeyle büyütme)" if d > 25 else "Delme")
         if d > 25:
             tool = f"Ø20 matkap + {mill(rough_d)}"
         else:
@@ -191,7 +225,7 @@ def _hole_ops(holes, machine: str, setup_no: int, mach: float, rapid: float,
         dep = max(h.depth for h in hs)
         wear = [(dd, dep / max(dd, 0.5), 0.75 if thread else 1.0)]
         if thread:
-            tool += f" + {thread} kılavuz"
+            tool += f" + {thread} diş frezesi" if tm else f" + {thread} kılavuz"
             nom = _nominal(thread)
             wear.append((nom, (hs[0].thread_len or dep) / max(nom, 0.5), 0.25))
         ops.append(Operation(machine, setup_no, name, f"{len(hs)} × {hs[0].label()}", t,
@@ -316,6 +350,8 @@ def _routes_prismatic(G, R, m, params) -> list[Route]:
         reach = ez / 2                      # radyus kaynaklı küçük takım: yarım parça yüksekliği varsay
     reach = min(reach, ez) if reach else 0.0
     ld_rough = reach / rough_d if reach else ez / max(rough_d, 1) / 2
+    rough_depth = reach if reach else ez / 2
+    k_ad = adaptive_factor(rough_depth, rough_d)
     ld_fin = reach / fin_d if reach else ld_rough
     f_fin = ld_factor(ld_fin)
     # büyük takım / küçük takım oranı yüksek ve derinse: ara takımla kalan malzeme (rest) işleme
@@ -375,8 +411,11 @@ def _routes_prismatic(G, R, m, params) -> list[Route]:
         ops = [
             Operation(machine, 1, "Alın frezeleme", "üst + alt yüz",
                       face_area / 100 / (c["face_a"] * math.sqrt(m)) * (1 + rapid), tool=face_mill(R)),
-            Operation(machine, 1, "Kaba boşaltma", f"{v_rough / 1000:.1f} cm³ talaş",
-                      v_rough / 1000 / (c["rough_q"] * m) * (1 + rapid), tool=mill(rough_d),
+            Operation(machine, 1, "Kaba boşaltma",
+                      f"{v_rough / 1000:.1f} cm³ talaş" + (f" · adaptif, kademe {min(rough_depth, 2 * rough_d):.0f} mm"
+                                                          if machine in ADAPTIVE else ""),
+                      v_rough / 1000 / (c["rough_q"] * m) * (1 + rapid) * (k_ad if machine in ADAPTIVE else 1.0),
+                      tool=mill(rough_d),
                       wear=[(rough_d, ld_rough, 1.0)]),
             Operation(machine, 1, "İnce kontur / yüzey", f"{finish_area / 100:.1f} cm²",
                       # yüzeyin ~%30'u küçük takımla; uzun takımda bu kısım yavaşlar
@@ -428,7 +467,8 @@ def _routes_prismatic(G, R, m, params) -> list[Route]:
             if o.name == "Kaba Boşaltma":
                 v = max(0.0, ex * ey * ez - G.volume - sum(h.volume for h in drilled))
                 o.detail = f"{v / 1000:.1f} cm³ talaş"
-                o.minutes = v / 1000 / (CAPS[machine]["rough_q"] * m) * (1 + rapid)
+                o.minutes = v / 1000 / (CAPS[machine]["rough_q"] * m) * (1 + rapid) * (k_ad if machine in ADAPTIVE
+                                                                                      else 1.0)
         r = Route(f"Freze (blok hazırlama) + {MACHINE_NAMES[machine]}", ["FREZE", machine],
                   {"FREZE": 3, machine: base.setups[machine]}, prep + rest,
                   {"FREZE": 1, machine: base.tool_changes[machine]})
