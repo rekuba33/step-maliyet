@@ -159,3 +159,15 @@ Silindirik (dönel) parçalarda ham malzeme her zaman yuvarlak çubuktur.
 ## Kısayollar ve Son Dosyalar
 
 Kısayollar Ctrl yazımıyla gösterilir (Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S, Ctrl+W, Ctrl+Q). *Dosya → Son Açılan Dosyalar* son 10 STEP ve analiz dosyasını listeler; açma pencereleri en son kullanılan klasörde açılır.
+
+## Kurulum
+
+`RS-KMM-Kurulum-<sürüm>.exe` dosyasını çalıştırın. Sihirbazda kurulum klasörünü ve seçenekleri belirlersiniz: **Masaüstü simgesi oluştur**, **Başlat menüsüne ekle**, **.smaliyet dosyalarını RS KMM ile aç**. Yalnız kendi kullanıcınız için kurarsanız yönetici izni gerekmez. Kaldırmak için Başlat menüsündeki *RS KMM Kaldır* ya da Windows *Uygulamalar* listesi kullanılır; ayarlarınız (%APPDATA%\StepMaliyet) silinmez.
+
+## Görünüm (Açık / Koyu Tema)
+
+*Ayarlar → Görünüm* menüsünden **Açık Tema** ya da **Koyu Tema** seçilir. Seçim hemen kaydedilir, program bir sonraki açılışta aynı temayla başlar.
+
+## Açılış Ekranı
+
+Program açılırken logo ve yükleme animasyonu gösterilir; 3B çekirdeği bu sırada arka planda yüklenir. Komut satırından `--no-splash` ile kapatılabilir.

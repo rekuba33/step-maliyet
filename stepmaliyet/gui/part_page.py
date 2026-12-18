@@ -75,7 +75,8 @@ class PartPage(QWidget):
         self.cb_pick = _OnButton("Keskin Köşe Seç")
         self.cb_pick.setCheckable(True)
         self.cb_pick.setToolTip("Keskin kalacak iç köşeleri 3B'de seçin; bitince sağ üstteki ✓ düğmesine basın.")
-        self.cb_pick.setStyleSheet("QPushButton { padding:3px 12px; } QPushButton:checked { background:#1f9d55; "
+        self.cb_pick.setStyleSheet("QPushButton { padding:3px 12px; background: palette(button); color: palette(button-text); border:1px solid palette(mid); border-radius:3px; } QPushButton:hover { border-color: palette(highlight); } "
+                                   "QPushButton:checked { background:#1f9d55; "
                                    "color:white; font-weight:bold; border:1px solid #17804a; border-radius:3px; }")
         self.cb_pick.toggled.connect(self.set_corner_mode)
         self.cb_labels = QCheckBox("Diş Etiketleri")
@@ -93,7 +94,8 @@ class PartPage(QWidget):
         lv.addLayout(vb)
         hint = QLabel("Orta Tuş: Kaydır · Orta + Sağ Basılı: Döndür · Orta Basılıyken Sağ Tıkla Bırak ve Orta ile "
                       "Sürükle: Yakınlaştır · Orta Tık: Merkeze Al · Deliğe Sol Tık: Diş Düzenle")
-        hint.setStyleSheet("color:#667; font-size:11px")
+        self.lbl_hint = hint
+        self.apply_theme()
         hint.setWordWrap(True)
         lv.addWidget(hint)
         split.addWidget(left)
@@ -113,7 +115,9 @@ class PartPage(QWidget):
         rb.addStretch(1)
         self.btn_report = QPushButton("Rapor Oluştur")
         self.btn_report.setMinimumHeight(32)
-        self.btn_report.setStyleSheet("QPushButton { font-weight:bold; padding:4px 18px; }")
+        self.btn_report.setStyleSheet("QPushButton { font-weight:bold; padding:4px 18px; background: palette(button); color: palette(button-text); border:1px solid palette(mid); border-radius:3px; } "
+                                      "QPushButton:hover { border-color: palette(highlight); } "
+                                      "QPushButton:disabled { color: palette(mid); }")
         self.btn_report.clicked.connect(lambda: self.export_report(None))
         self.btn_report.setEnabled(False)
         rb.addWidget(self.btn_report)
@@ -129,6 +133,15 @@ class PartPage(QWidget):
         self.update_report_button()
 
     # ------------------------------------------------------------ ortak
+    def apply_theme(self):
+        from . import theme
+        self.lbl_hint.setStyleSheet(f"color:{theme.c('hint')}; font-size:11px")
+        for name in ("cb_pick", "btn_report"):
+            b = getattr(self, name, None)
+            if b is not None:
+                b.setStyleSheet(b.styleSheet())      # palette(...) renklerini yeniden çöz
+        self.viewer.apply_theme()
+
     @property
     def settings(self):
         return self.win.settings

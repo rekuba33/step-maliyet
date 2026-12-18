@@ -211,3 +211,28 @@ def test_breakdown_tab_follows_route_recent_and_price_tabs(tmp_path):
     assert tabs == ["Genel", "Malzemeler", "Tezgahlar", "Ek Giderler", "Hesap Parametreleri"]
     w.dirty = False
     w.close()
+
+
+def test_dark_theme_and_splash():
+    from PySide6.QtWidgets import QApplication
+    from PySide6.QtGui import QPalette
+    app = QApplication.instance() or QApplication([])
+    from stepmaliyet import settings as setmod
+    from stepmaliyet.gui import theme
+    from stepmaliyet.gui.main_window import MainWindow
+    w = MainWindow()
+    w.set_theme("koyu")
+    assert theme.is_dark() and app.palette().color(QPalette.Window).lightness() < 80
+    assert setmod.load().theme == "koyu"                 # seçim hemen kaydedildi
+    assert w.theme_actions["koyu"].isChecked()
+    w.set_theme("acik")
+    assert not theme.is_dark() and app.palette().color(QPalette.Window).lightness() > 180
+    from stepmaliyet.gui.splash import Splash
+    s = Splash("0.5.0")
+    p0 = s.rocket_pos(0.0)
+    p1 = s.rocket_pos(1.5)
+    assert p1.y() < p0.y()                               # füze aşağıdan yukarı çıkar
+    s._tick()
+    s.close()
+    w.dirty = False
+    w.close()

@@ -39,6 +39,27 @@ def selftest(out_path: str) -> int:
     return 0 if ok else 1
 
 
+def _load_with_splash(app, splash, min_s: float = 2.0):
+    """Ağır modülleri (3B çekirdek) arka planda yüklerken animasyonu oynat."""
+    import threading
+    import time
+    err = []
+
+    def work():
+        try:
+            import importlib
+            importlib.import_module("stepmaliyet.gui.main_window")
+        except Exception as exc:  # noqa: BLE001 - ana iş parçacığında yeniden denenecek
+            err.append(exc)
+
+    th = threading.Thread(target=work, daemon=True)
+    th.start()
+    t0 = time.monotonic()
+    while th.is_alive() or time.monotonic() - t0 < min_s:
+        app.processEvents()
+        time.sleep(0.008)
+
+
 def main():
     if len(sys.argv) > 2 and sys.argv[1] == "--selftest":
         return selftest(sys.argv[2])
@@ -47,7 +68,9 @@ def main():
         sys.argv.pop(1)
         return cli_main()
     from PySide6.QtWidgets import QApplication
-    from .gui.main_window import MainWindow
+    from . import __version__
+    no_splash = "--no-splash" in sys.argv
+    args = [a for a in sys.argv[1:] if a != "--no-splash"]
     app = QApplication(sys.argv)
     app.setApplicationName("RS KMM")
     from importlib import resources
@@ -59,13 +82,31 @@ def main():
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("RS.KMM")
         except Exception:  # noqa: BLE001
             pass
-    app.setStyle("Fusion")
+    from .gui import theme
+    from .settings import load as load_settings
+    try:
+        theme.apply(app, load_settings().theme)
+    except Exception:  # noqa: BLE001
+        theme.apply(app, "acik")
     from .gui.tr import install
     install(app)
+    splash = None
+    if not no_splash:
+        from .gui.splash import Splash
+        splash = Splash(__version__)
+        splash.show()
+        _load_with_splash(app, splash)
+        splash.set_status("Arayüz hazırlanıyor")
+        app.processEvents()
+    from .gui.main_window import MainWindow
     w = MainWindow()
     w.show()
-    if len(sys.argv) > 1 and sys.argv[1].lower().endswith((".step", ".stp")):
-        w.load(sys.argv[1])
+    if splash is not None:
+        splash.close()
+    if args and args[0].lower().endswith((".step", ".stp")):
+        w.load(args[0])
+    elif args and args[0].lower().endswith(".smaliyet"):
+        w._open_project_path(args[0])
     return app.exec()
 
 

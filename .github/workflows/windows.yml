@@ -47,14 +47,46 @@ jobs:
           Copy-Item KULLANIM.md dist\RS-KMM\
           Compress-Archive -Path dist\RS-KMM -DestinationPath RS-KMM-windows.zip
 
+      - name: Kurulum sihirbazı (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          if (!(Test-Path $iscc)) { $iscc = (Get-Command ISCC.exe).Source }
+          $ver = (Select-String -Path stepmaliyet\__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
+          & $iscc "/DAppVersion=$ver" packaging\installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup başarısız" }
+          Get-ChildItem dist\RS-KMM-Kurulum-*.exe
+
+      - name: Kurulum testi (sessiz kur, çalıştır, kaldır)
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem dist\RS-KMM-Kurulum-*.exe)[0].FullName
+          $dir = "$env:RUNNER_TEMP\rskmm"
+          $p = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/CURRENTUSER","/DIR=$dir","/TASKS=desktopicon,startmenu" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "kurulum başarısız: $($p.ExitCode)" }
+          $t = Start-Process -FilePath "$dir\RS-KMM.exe" -ArgumentList "--selftest","$PWD\selftest2.txt" -Wait -PassThru
+          Get-Content selftest2.txt
+          if ($t.ExitCode -ne 0) { throw "kurulu program testi başarısız" }
+          $u = Start-Process -FilePath "$dir\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait -PassThru
+          "Kaldırma çıkış kodu: $($u.ExitCode)"
+
       - uses: actions/upload-artifact@v4
         with:
           name: RS-KMM-windows
           path: RS-KMM-windows.zip
           retention-days: 30
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RS-KMM-Kurulum
+          path: dist/RS-KMM-Kurulum-*.exe
+          retention-days: 30
+
       - name: Sürüm yayınla
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: RS-KMM-windows.zip
+          files: |
+            RS-KMM-windows.zip
+            dist/RS-KMM-Kurulum-*.exe

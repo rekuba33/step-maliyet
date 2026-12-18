@@ -117,7 +117,8 @@ class _OccWidget(QWidget):
         if self._initialized:
             return
         self.view.SetWindow(self._window())
-        self.view.SetBackgroundColor(_rgb(245, 246, 248))
+        from . import theme
+        self.view.SetBackgroundColor(_rgb(*theme.rgb("view_bg")))
         self.view.TriedronDisplay(Aspect_TypeOfTriedronPosition.Aspect_TOTP_RIGHT_LOWER, Quantity_Color(), 0.08)
         try:
             p = self.view.ChangeRenderingParams()
@@ -311,6 +312,14 @@ class Viewer(QWidget):
     def _place_done(self):
         self.btn_done.move(self.width() - self.btn_done.width() - 14, 14)
         self.btn_done.raise_()
+
+    def apply_theme(self):
+        """Tema değişince 3B arka planı ve ağacı yeniden çiz."""
+        from . import theme
+        if self.ok and self.occ._initialized:
+            self.occ.view.SetBackgroundColor(_rgb(*theme.rgb("view_bg")))
+            self.occ.view.Redraw()
+        self.tree.update()
 
     def show_done(self, on: bool):
         self._place_done()

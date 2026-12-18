@@ -51,6 +51,7 @@ class Settings:
     last_material: str = ""
     currency: str = "USD"       # gösterim para birimi: TL, EUR, USD (varsayılan dolar)
     report_format: str = "pdf"  # rapor düğmesinin çıktısı: pdf veya xlsx
+    theme: str = "acik"         # arayüz teması: acik / koyu
 
     def __post_init__(self):
         migrate(self)
@@ -58,7 +59,7 @@ class Settings:
     def to_dict(self) -> dict:
         return {"version": SETTINGS_VERSION, "prices": self.prices.to_dict(), "params": asdict(self.params),
                 "mode": self.mode, "samples": self.samples, "last_material": self.last_material,
-                "currency": self.currency, "report_format": self.report_format}
+                "currency": self.currency, "report_format": self.report_format, "theme": self.theme}
 
     @classmethod
     def from_dict(cls, d: dict) -> "Settings":
@@ -76,6 +77,7 @@ class Settings:
             s.currency = "USD"   # 0.3: varsayılan gösterim para birimi dolar
             _update_old_defaults(s.prices)
         s.report_format = d.get("report_format", "pdf")
+        s.theme = d.get("theme", "acik")
         migrate(s)
         return s
 
@@ -145,6 +147,21 @@ def save(s: Settings) -> Path:
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".tmp")
     tmp.write_text(json.dumps(s.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(p)
+    return p
+
+
+def save_key(key: str, value) -> Path:
+    """Tek bir ayarı (ör. tema) hemen kaydeder; diğer kaydedilmemiş fiyat düzenlemelerine dokunmaz."""
+    p = settings_path()
+    try:
+        d = json.loads(p.read_text(encoding="utf-8")) if p.exists() else Settings().to_dict()
+    except Exception:  # noqa: BLE001
+        d = Settings().to_dict()
+    d[key] = value
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(p)
     return p
 

@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFileDialog
                                QMessageBox, QTabWidget, QVBoxLayout)
 
 from .. import APP_NAME, __version__, money, settings as setmod
+from . import theme
 from .part_page import PROJECT_EXT, PartPage
 from .settings_panels import CalibPanel, PanelDialog, PricesPanel
 
@@ -25,6 +26,9 @@ class MainWindow(QMainWindow):
         self.resize(1400, 880)
         self.settings = setmod.load()
         money.set_currency(self.settings.currency, self.settings.prices)
+        if theme.name() != self.settings.theme:
+            from PySide6.QtWidgets import QApplication
+            theme.apply(QApplication.instance(), self.settings.theme)
         self.dirty = False
         self._counter = 0
 
@@ -98,6 +102,16 @@ class MainWindow(QMainWindow):
             g.addAction(a)
             sub.addAction(a)
             self.cur_actions[code] = a
+        sub = m.addMenu("Görünüm")
+        g = QActionGroup(self)
+        self.theme_actions = {}
+        for code, name in theme.THEMES.items():
+            a = QAction(name, self, checkable=True)
+            a.setChecked(self.settings.theme == code)
+            a.triggered.connect(lambda _=False, c=code: self.set_theme(c))
+            g.addAction(a)
+            sub.addAction(a)
+            self.theme_actions[code] = a
         m.addSeparator()
         self._act(m, "Ayarları Kaydet", self.save_settings)
 
@@ -320,6 +334,20 @@ class MainWindow(QMainWindow):
         for p in self.pages():
             p.recalc()
         self._update_actions()
+
+    def set_theme(self, code: str):
+        """Açık / koyu tema; seçim hemen kaydedilir."""
+        from PySide6.QtWidgets import QApplication
+        self.settings.theme = code
+        theme.apply(QApplication.instance(), code)
+        if code in self.theme_actions:
+            self.theme_actions[code].setChecked(True)
+        for p in self.pages():
+            p.apply_theme()
+        try:
+            setmod.save_key("theme", code)
+        except OSError:
+            pass
 
     def set_currency(self, code: str):
         self.settings.currency = code
