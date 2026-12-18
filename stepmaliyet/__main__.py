@@ -72,14 +72,14 @@ def main():
     no_splash = "--no-splash" in sys.argv
     args = [a for a in sys.argv[1:] if a != "--no-splash"]
     app = QApplication(sys.argv)
-    app.setApplicationName("RS KMM")
+    app.setApplicationName("RS MAP")
     from importlib import resources
     from PySide6.QtGui import QIcon
     app.setWindowIcon(QIcon(str(resources.files("stepmaliyet.data.icons").joinpath("app.png"))))
     if sys.platform == "win32":   # görev çubuğunda Python yerine uygulama simgesi
         import ctypes
         try:
-            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("RS.KMM")
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("RS.MAP")
         except Exception:  # noqa: BLE001
             pass
     from .gui import theme

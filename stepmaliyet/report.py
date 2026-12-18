@@ -160,7 +160,7 @@ def write_xlsx_many(ctxs: list[ReportContext], path: str):
     wb = Workbook()
     ws = wb.active
     ws.title = t("Özet")
-    _ap(ws, [f"RS KMM – Toplu Teklif ({len(ctxs)} Parça)"])
+    _ap(ws, [f"RS MAP – Toplu Teklif ({len(ctxs)} Parça)"])
     ws["A1"].font = Font(bold=True, size=14)
     _ap(ws, [])
     _ap(ws, ["Parça", "Malzeme", "Adet", "Rota", f"Birim Maliyet ({sym})", f"Teklif ({sym})",
@@ -319,7 +319,7 @@ class PartMark(_flowable_base()):
 
 
 def _numbered_canvas():
-    """Sayfa şablonu: üstte logo + RS KMM, parça adı, tarih; altta Sayfa X / Y."""
+    """Sayfa şablonu: üstte logo + RS MAP, parça adı, tarih; altta Sayfa X / Y."""
     from reportlab.lib import colors
     from reportlab.lib.units import mm
     from reportlab.lib.utils import ImageReader
@@ -358,7 +358,7 @@ def _numbered_canvas():
                                preserveAspectRatio=True)
             self.setFont("DejaVu-Bold", 10)
             self.setFillColor(colors.HexColor("#1c2230"))
-            self.drawString(27 * mm, top + 1 * mm, "RS KMM")
+            self.drawString(27 * mm, top + 1 * mm, "RS MAP")
             self.setFont("DejaVu", 8)
             self.setFillColor(colors.HexColor("#5a6478"))
             self.drawRightString(w - 16 * mm, top + 3 * mm, self._rs_part or "")
@@ -367,7 +367,7 @@ def _numbered_canvas():
             self.setLineWidth(0.5)
             self.line(16 * mm, top - 4 * mm, w - 16 * mm, top - 4 * mm)
             self.line(16 * mm, 12 * mm, w - 16 * mm, 12 * mm)
-            self.drawString(16 * mm, 8 * mm, t("RS KMM ile hazırlanmıştır"))
+            self.drawString(16 * mm, 8 * mm, t("RS MAP (RS Maliyet Analiz Programı) ile hazırlanmıştır"))
             self.drawRightString(w - 16 * mm, 8 * mm, t(f"Sayfa {self._pageNumber} / {n}"))
             self.restoreState()
 
@@ -380,7 +380,7 @@ def _doc(path, title):
     from reportlab.platypus import SimpleDocTemplate
     _fonts()
     doc = SimpleDocTemplate(path, pagesize=A4, leftMargin=16 * mm, rightMargin=16 * mm, topMargin=22 * mm,
-                            bottomMargin=18 * mm, title=title, author="RS KMM")
+                            bottomMargin=18 * mm, title=title, author="RS MAP – RS Maliyet Analiz Programı")
     return doc, A4[0] - 32 * mm
 
 

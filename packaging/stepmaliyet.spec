@@ -38,8 +38,8 @@ pyz = PYZ(a.pure)
 exe = EXE(
     pyz, a.scripts, [],
     exclude_binaries=True,
-    name="RS-KMM",
+    name="RS-MAP",
     console=False,
     icon=os.path.join(ROOT, "stepmaliyet", "data", "icons", "app.ico"),
 )
-coll = COLLECT(exe, a.binaries, a.datas, name="RS-KMM")
+coll = COLLECT(exe, a.binaries, a.datas, name="RS-MAP")

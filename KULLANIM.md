@@ -1,11 +1,11 @@
-# RS KMM – Kullanım Kılavuzu
+# RS MAP (RS Maliyet Analiz Programı) – Kullanım Kılavuzu
 
 STEP dosyasından hammadde, CNC işlem listesi, kullanılan takımlar, tezgah süreleri ve birim maliyet çıkaran, **internetsiz** çalışan masaüstü programı.
 
 ## Kurulum
 
-1. `RS-KMM-windows.zip` dosyasını bir klasöre açın.
-2. `RS-KMM\RS-KMM.exe` dosyasını çalıştırın. Kurulum veya internet gerekmez.
+1. `RS-MAP-windows.zip` dosyasını bir klasöre açın.
+2. `RS-MAP\RS-MAP.exe` dosyasını çalıştırın. Kurulum veya internet gerekmez.
    Windows "bilinmeyen yayımcı" uyarısı verirse *Ek bilgi → Yine de çalıştır* deyin.
 
 ## Menüler
@@ -163,7 +163,7 @@ Kısayollar Ctrl yazımıyla gösterilir (Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S, 
 
 ## Kurulum
 
-`RS-KMM-Kurulum-<sürüm>.exe` dosyasını çalıştırın. Sihirbazda kurulum klasörünü ve seçenekleri belirlersiniz: **Masaüstü simgesi oluştur**, **Başlat menüsüne ekle**, **.smaliyet dosyalarını RS KMM ile aç**. Yalnız kendi kullanıcınız için kurarsanız yönetici izni gerekmez. Kaldırmak için Başlat menüsündeki *RS KMM Kaldır* ya da Windows *Uygulamalar* listesi kullanılır; ayarlarınız (%APPDATA%\StepMaliyet) silinmez.
+`RS-MAP-Kurulum-<sürüm>.exe` dosyasını çalıştırın. Sihirbazda kurulum klasörünü ve seçenekleri belirlersiniz: **Masaüstü simgesi oluştur**, **Başlat menüsüne ekle**, **.smaliyet dosyalarını RS MAP ile aç**. Yalnız kendi kullanıcınız için kurarsanız yönetici izni gerekmez. Kaldırmak için Başlat menüsündeki *RS MAP Kaldır* ya da Windows *Uygulamalar* listesi kullanılır; ayarlarınız (%APPDATA%\StepMaliyet) silinmez.
 
 ## Görünüm (Açık / Koyu Tema)
 
@@ -208,4 +208,4 @@ PDF raporun ilk sayfasında ortada **TEKLİF ÖZETİ** başlığı ve altında p
 
 ## Kaldırma
 
-*Denetim Masası → Programlar ve Özellikler* (ya da *Ayarlar → Uygulamalar*) listesinde **RS KMM**'yi seçip Kaldır deyin. Program klasörü tamamen silinir; ayarlarınız (%APPDATA%\StepMaliyet) korunur.
+*Denetim Masası → Programlar ve Özellikler* (ya da *Ayarlar → Uygulamalar*) listesinde **RS MAP**'yi seçip Kaldır deyin. Program klasörü tamamen silinir; ayarlarınız (%APPDATA%\StepMaliyet) korunur.

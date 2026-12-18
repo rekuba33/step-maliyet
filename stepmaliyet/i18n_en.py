@@ -7,7 +7,7 @@ WORDS: hiçbir kalıba uymayan birleşik metinler için kelime/ifade yedeği (uz
 
 EXACT = {
     # --- genel / menüler
-    "RS KMM": "RS KMM",
+    "RS MAP": "RS MAP", "RS Maliyet Analiz Programı": "RS Cost Analysis Program",
     "Tamam": "OK", "Vazgeç": "Cancel", "Evet": "Yes", "Hayır": "No", "Kapat": "Close", "Uygula": "Apply",
     "Ekle": "Add", "Değiştir": "Edit", "Değiştir...": "Edit...", "Hata": "Error", "Bilgi": "Information",
     "Dosya": "File", "Yeni Maliyet Analizi": "New Cost Analysis", "STEP Aç...": "Open STEP...",
@@ -251,7 +251,7 @@ EXACT = {
     "Keskin bırakılmış iç köşeler, işaretlenmedikçe minimum radyusla işlenmiş kabul edilir.":
         "Times are estimated from chip volume, machined area and hole sizes; this is not a toolpath (CAM) "
         "calculation. Inner corners left sharp are assumed to be machined with the minimum radius unless marked.",
-    "Dönel": "Rotational", "Prizmatik": "Prismatic", "RS KMM ile hazırlanmıştır": "Prepared with RS KMM",
+    "Dönel": "Rotational", "Prizmatik": "Prismatic", "RS MAP (RS Maliyet Analiz Programı) ile hazırlanmıştır": "Prepared with RS MAP (RS Cost Analysis Program)",
     "Bilgi": "Information", "İşlemler ": "Operations",
     "yerleşik fiyatlar (17.12.2026 piyasa araştırması)": "built-in prices (17.12.2026 market research)",
     "yerleşik örnek": "built-in sample",
@@ -344,7 +344,7 @@ TEMPLATES = {
     "Delik çapı (Ø{}) diş çapından büyük.": "The hole diameter (Ø{}) is larger than the thread diameter.",
     "Kılavuz matkabı Ø{} olmalı; modelde Ø{}.": "The tap drill should be Ø{}; the model has Ø{}.",
     "3B görüntü başlatılamadı: {}": "The 3D view could not be started: {}",
-    "RS KMM {}": "RS KMM {}",
+    "RS MAP {}": "RS MAP {}", "RS MAP – RS Maliyet Analiz Programı {}": "RS MAP – RS Cost Analysis Program {}",
     "{} dk/Parça · Hz. {} dk": "{} min/Part · Setup {} min", "{} / Parça": "{} / Part",
     "{} dk/Parça · {} Bağlama": "{} min/Part · {} Setups", "Hazırlık {} dk/İş": "Setup {} min/Job",
     "Tezgah: {}/Parça": "Machine: {}/Part", "{}: tıklayınca bu işlemden sonraki ara ürün 3B'de görünür.":
@@ -352,7 +352,7 @@ TEMPLATES = {
     "{} Sonrası": "After {}", "{} Delik · {} Dişli": "Holes: {} · Threaded: {}", "{} dk · {}": "{} min · {}", "{} dk": "{} min",
     "{} · {} kg": "{} · {} kg",
     "{} teklif": "{} quote", "{} (keskin kalacak: {}, diğerleri R{} kabul)": "{} (keep sharp: {}, others R{} accepted)",
-    "{}/Parça": "{}/Part", "RS KMM – Toplu Teklif ({} Parça)": "RS KMM – Batch Quote ({} Parts)",
+    "{}/Parça": "{}/Part", "RS MAP – Toplu Teklif ({} Parça)": "RS MAP – Batch Quote ({} Parts)",
     "Birim Maliyet ({})": "Unit Cost ({})", "Teklif ({})": "Quote ({})", "Toplam Teklif ({})": "Total Quote ({})",
     "Rota: <b>{}</b> · Birim Maliyet <b>{}</b> · Teklif Birim Fiyatı <b>{}</b> ({} adet)":
         "Route: <b>{}</b> · Unit Cost <b>{}</b> · Quoted Unit Price <b>{}</b> ({} pcs)",

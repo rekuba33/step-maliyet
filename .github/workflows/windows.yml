@@ -36,16 +36,16 @@ jobs:
       - name: Paket testi (exe içinden örnek parçalar)
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath "dist\RS-KMM\RS-KMM.exe" -ArgumentList "--selftest","$PWD\selftest.txt" -Wait -PassThru
+          $p = Start-Process -FilePath "dist\RS-MAP\RS-MAP.exe" -ArgumentList "--selftest","$PWD\selftest.txt" -Wait -PassThru
           Get-Content selftest.txt
           if ($p.ExitCode -ne 0) { throw "selftest başarısız: $($p.ExitCode)" }
 
       - name: Zip
         shell: pwsh
         run: |
-          Copy-Item stepmaliyet\data\fiyatlar_ornek.txt dist\RS-KMM\
-          Copy-Item KULLANIM.md dist\RS-KMM\
-          Compress-Archive -Path dist\RS-KMM -DestinationPath RS-KMM-windows.zip
+          Copy-Item stepmaliyet\data\fiyatlar_ornek.txt dist\RS-MAP\
+          Copy-Item KULLANIM.md dist\RS-MAP\
+          Compress-Archive -Path dist\RS-MAP -DestinationPath RS-MAP-windows.zip
 
       - name: Kurulum sihirbazı (Inno Setup)
         shell: pwsh
@@ -56,16 +56,16 @@ jobs:
           $ver = (Select-String -Path stepmaliyet\__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
           & $iscc "/DAppVersion=$ver" packaging\installer.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup başarısız" }
-          Get-ChildItem dist\RS-KMM-Kurulum-*.exe
+          Get-ChildItem dist\RS-MAP-Kurulum-*.exe
 
       - name: Kurulum testi (sessiz kur, çalıştır, kaldır)
         shell: pwsh
         run: |
-          $setup = (Get-ChildItem dist\RS-KMM-Kurulum-*.exe)[0].FullName
-          $dir = "$env:RUNNER_TEMP\rskmm"
+          $setup = (Get-ChildItem dist\RS-MAP-Kurulum-*.exe)[0].FullName
+          $dir = "$env:RUNNER_TEMP\rsmap"
           $p = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/CURRENTUSER","/DIR=$dir","/TASKS=desktopicon,startmenu" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "kurulum başarısız: $($p.ExitCode)" }
-          $t = Start-Process -FilePath "$dir\RS-KMM.exe" -ArgumentList "--selftest","$PWD\selftest2.txt" -Wait -PassThru
+          $t = Start-Process -FilePath "$dir\RS-MAP.exe" -ArgumentList "--selftest","$PWD\selftest2.txt" -Wait -PassThru
           Get-Content selftest2.txt
           if ($t.ExitCode -ne 0) { throw "kurulu program testi başarısız" }
           $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{7C4B2E1A-5D3F-4A8B-9E21-6F0D3C8A1B52}_is1"
@@ -81,14 +81,14 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: RS-KMM-windows
-          path: RS-KMM-windows.zip
+          name: RS-MAP-windows
+          path: RS-MAP-windows.zip
           retention-days: 30
 
       - uses: actions/upload-artifact@v4
         with:
-          name: RS-KMM-Kurulum
-          path: dist/RS-KMM-Kurulum-*.exe
+          name: RS-MAP-Kurulum
+          path: dist/RS-MAP-Kurulum-*.exe
           retention-days: 30
 
       - name: Sürüm yayınla
@@ -96,5 +96,5 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            RS-KMM-windows.zip
-            dist/RS-KMM-Kurulum-*.exe
+            RS-MAP-windows.zip
+            dist/RS-MAP-Kurulum-*.exe

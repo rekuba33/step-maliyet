@@ -10,7 +10,7 @@ from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QLabel, QMainWindow,
                                QMessageBox, QTabWidget, QVBoxLayout)
 
-from .. import APP_NAME, __version__, money, settings as setmod
+from .. import APP_FULL, APP_NAME, __version__, money, settings as setmod
 from . import theme
 from .. import i18n
 from .part_page import PROJECT_EXT, PartPage
@@ -23,7 +23,7 @@ FORMATS = [("pdf", "PDF"), ("xlsx", "Excel")]
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle(f"{APP_NAME} {__version__}")
+        self.setWindowTitle(f"{APP_NAME} – {i18n.t(APP_FULL)} {__version__}")
         self.resize(1400, 880)
         self.settings = setmod.load()
         money.set_currency(self.settings.currency, self.settings.prices)
@@ -153,7 +153,7 @@ class MainWindow(QMainWindow):
         dlg.activateWindow()
 
     def about(self):
-        QMessageBox.about(self, APP_NAME, f"<b>{APP_NAME}</b> {__version__}<br>STEP dosyasından hammadde, CNC "
+        QMessageBox.about(self, APP_NAME, f"<b>{APP_NAME}</b> {__version__}<br>{APP_FULL}<br><br>STEP dosyasından hammadde, CNC "
                                           "işlem, süre ve maliyet tahmini. İnternetsiz çalışır.")
 
     # ------------------------------------------------------------ sekmeler

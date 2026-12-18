@@ -1,4 +1,4 @@
-# RS KMM (STEP Maliyet)
+# RS MAP – RS Maliyet Analiz Programı (STEP Maliyet)
 
 STEP dosyasından hammadde maliyeti, CNC işlem listesi, tezgah süreleri ve birim maliyet çıkaran internetsiz Windows masaüstü aracı (Python + OpenCascade + PySide6).
 

@@ -230,7 +230,7 @@ def parse_text_lenient(text: str, base: PriceBook | None) -> tuple[PriceBook, li
 
 def to_text(pb: PriceBook) -> str:
     """Güncel fiyatları txt formatında yazar (dışa aktarma)."""
-    out = [f"# RS KMM - fiyat dosyası, {date.today().isoformat()} tarihinde programdan aktarıldı", "",
+    out = [f"# RS MAP (RS Maliyet Analiz Programı) - fiyat dosyası, {date.today().isoformat()} tarihinde programdan aktarıldı", "",
            "[GENEL]", f"PARA_BIRIMI = {pb.currency}", f"USD_KUR = {_fmt(pb.usd)}", f"EUR_KUR = {_fmt(pb.eur)}",
            f"KAR_ORANI = {_fmt(pb.profit)}", f"FIRE_ORANI = {_fmt(pb.scrap)}", "", "[MALZEME]",
            "# kod ; ad ; yoğunluk g/cm3 ; fiyat ; birim ; işlenebilirlik"]
