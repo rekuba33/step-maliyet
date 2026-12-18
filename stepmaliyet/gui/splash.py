@@ -13,7 +13,18 @@ from PySide6.QtWidgets import QApplication, QWidget
 W, H = 640, 600
 LOGO = 400
 RISE_S = 2.0          # füzenin alttan üste çıkış süresi (sn)
-SCALE = 1.4           # füze boyutu
+SCALE = 1.4           # füze boyutu (çizim yedeği)
+ROCKET_H = 140        # füze görseli yüksekliği (px)
+PLUME_H = 100          # alev görseli yüksekliği (px)
+
+
+def _pix(name: str) -> QPixmap:
+    pm = QPixmap()
+    try:
+        pm.loadFromData(resources.files("stepmaliyet.data.icons").joinpath(name).read_bytes())
+    except Exception:  # noqa: BLE001
+        pass
+    return pm
 
 
 class Splash(QWidget):
@@ -29,6 +40,9 @@ class Splash(QWidget):
             self.logo.loadFromData(resources.files("stepmaliyet.data.icons").joinpath("app.png").read_bytes())
         except Exception:  # noqa: BLE001
             pass
+        self.img_rocket = _pix("rocket.png")
+        self.img_plume = _pix("plume.png")
+        self.img_smoke = _pix("smoke.png")
         self.t0 = time.monotonic()
         self.smoke: list[list[float]] = []      # [x, y, r, yaş, ömür]
         self._rng = random.Random(7)
@@ -64,16 +78,16 @@ class Splash(QWidget):
         dt = min(0.05, now - self._last)
         self._last = now
         p = self.rocket_pos()
-        nozzle = QPointF(p.x(), p.y() + 92 * SCALE)
+        nozzle = QPointF(p.x(), p.y() + (ROCKET_H + PLUME_H * 0.6 if not self.img_rocket.isNull() else 92 * SCALE))
         if -40 < nozzle.y() < H + 60:
-            for _ in range(3):
-                self.smoke.append([nozzle.x() + self._rng.uniform(-6, 6), nozzle.y() + self._rng.uniform(0, 14),
-                                   self._rng.uniform(5, 9), 0.0, self._rng.uniform(0.7, 1.3)])
+            if self._rng.random() < 0.55:
+                self.smoke.append([nozzle.x() + self._rng.uniform(-8, 8), nozzle.y() + self._rng.uniform(0, 14),
+                                   self._rng.uniform(9, 14), 0.0, self._rng.uniform(0.8, 1.4)])
         for s in self.smoke:
             s[3] += dt
             s[1] += 40 * dt
-            s[0] += self._rng.uniform(-14, 14) * dt
-            s[2] += 18 * dt
+            s[0] += self._rng.uniform(-40, 40) * dt
+            s[2] += 30 * dt
         self.smoke = [s for s in self.smoke if s[3] < s[4]][-240:]
         self.update()
 
@@ -85,9 +99,16 @@ class Splash(QWidget):
         # duman
         for x, y, r, age, life in self.smoke:
             a = max(0.0, 1 - age / life)
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor(200, 205, 212, int(150 * a)))
-            p.drawEllipse(QPointF(x, y), r, r)
+            if not self.img_smoke.isNull():
+                p.setOpacity(0.85 * a)
+                rr = r * 1.6
+                p.drawPixmap(QRectF(x - rr, y - rr * 0.85, 2 * rr, 1.7 * rr), self.img_smoke,
+                             QRectF(self.img_smoke.rect()))
+                p.setOpacity(1.0)
+            else:
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(200, 205, 212, int(150 * a)))
+                p.drawEllipse(QPointF(x, y), r, r)
         # logo
         if not self.logo.isNull():
             p.drawPixmap(QRectF((W - LOGO) / 2 - 30, 40, LOGO, LOGO), self.logo, QRectF(self.logo.rect()))
@@ -112,11 +133,22 @@ class Splash(QWidget):
         p.end()
 
     def _rocket(self, p: QPainter, tip: QPointF):
-        p.save()
-        p.translate(tip)
-        p.scale(SCALE, SCALE)
-        self._rocket_shape(p, QPointF(0, 0))
-        p.restore()
+        if self.img_rocket.isNull():
+            p.save()
+            p.translate(tip)
+            p.scale(SCALE, SCALE)
+            self._rocket_shape(p, QPointF(0, 0))
+            p.restore()
+            return
+        h = ROCKET_H
+        w = h * self.img_rocket.width() / self.img_rocket.height()
+        x, y = tip.x(), tip.y()
+        if not self.img_plume.isNull():
+            flick = 0.8 + 0.15 * math.sin(self.elapsed() * 38) + 0.08 * self._rng.random()
+            ph = PLUME_H * flick
+            pw = ph * self.img_plume.width() / self.img_plume.height() * (0.9 + 0.1 * flick)
+            p.drawPixmap(QRectF(x - pw / 2, y + h - 10, pw, ph), self.img_plume, QRectF(self.img_plume.rect()))
+        p.drawPixmap(QRectF(x - w / 2, y, w, h), self.img_rocket, QRectF(self.img_rocket.rect()))
 
     def _rocket_shape(self, p: QPainter, tip: QPointF):
         x, y = tip.x(), tip.y()

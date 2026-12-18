@@ -17,10 +17,11 @@ import time
 
 import numpy as np
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QLabel, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QToolButton, QVBoxLayout, QWidget
 
 try:
     from OCP.AIS import AIS_ColoredShape, AIS_DisplayMode, AIS_InteractiveContext, AIS_Shape, AIS_TextLabel
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge
     from OCP.Aspect import Aspect_DisplayConnection, Aspect_TypeOfLine, Aspect_TypeOfTriedronPosition
     from OCP.Graphic3d import Graphic3d_ZLayerId_Topmost
     from OCP.OpenGl import OpenGl_GraphicDriver
@@ -54,6 +55,8 @@ HOLE_SEL = (0, 160, 230)      # tabloda seçili delik (mavi)
 
 class _OccWidget(QWidget):
     leftClicked = Signal(int, int)       # piksel (cihaz)
+    hovered = Signal(int, int, int, int)  # cihaz x, y; mantıksal x, y (ölçü aracı için)
+    escPressed = Signal()
 
     def __init__(self, parent=None):
         self._initialized = False   # setAttribute erken paintEvent tetikleyebilir
@@ -76,6 +79,7 @@ class _OccWidget(QWidget):
         self._fit_pending = False
         self._size = None
         self.hover_pick = False
+        self.hover_emit = False
         # CATIA fare durumu
         self._mid = False
         self._mode = None                # None, pan, rotate, zoom
@@ -220,6 +224,20 @@ class _OccWidget(QWidget):
             self.view.Redraw()
         elif self.hover_pick and not (e.buttons() & Qt.LeftButton):
             self.context.MoveTo(x, y, self.view, True)
+        if self._mode is None and self.hover_emit and not (e.buttons() & Qt.LeftButton):
+            pos = e.position()
+            self.hovered.emit(x, y, int(pos.x()), int(pos.y()))
+
+    def keyPressEvent(self, e):  # noqa: N802
+        if e.key() == Qt.Key_Escape:
+            self.escPressed.emit()
+            return
+        super().keyPressEvent(e)
+
+    def leaveEvent(self, e):  # noqa: N802
+        super().leaveEvent(e)
+        if self.hover_emit:
+            self.hovered.emit(-1, -1, -1, -1)
 
     def mouseReleaseEvent(self, e):  # noqa: N802
         x, y = self._xy(e)
@@ -255,6 +273,7 @@ class Viewer(QWidget):
     faceClicked = Signal(int)   # dişli delik ekleme modunda tıklanan yüz
     edgeClicked = Signal(int)   # köşe seçme modunda tanınmamış kenar
     doneClicked = Signal()      # sağ üstteki onay (✓) düğmesi
+    escPressed = Signal()       # 3B ekranda Esc (ölçü aracını kapat)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -265,6 +284,8 @@ class Viewer(QWidget):
             try:
                 self.occ = _OccWidget(self)
                 self.occ.leftClicked.connect(self._on_left_click)
+                self.occ.hovered.connect(self._on_hover)
+                self.occ.escPressed.connect(self.escPressed)
                 lay.addWidget(self.occ)
             except Exception as exc:  # noqa: BLE001
                 self.occ = None
@@ -296,6 +317,20 @@ class Viewer(QWidget):
         self._stock_on = True
         self.corner_objs: dict[int, object] = {}
         self.label_objs: dict[int, object] = {}
+        # ölçü araçları
+        self.measure_mode = None       # None, "item", "thick", "between"
+        self._shape = None
+        self._m_first = None
+        self._m_pair = False
+        self._m_objs: list = []
+        self._m_line = None
+        self.last_measure = None
+        self.pop = MeasurePopup(self)
+        self.pop.closed.connect(self.escPressed)
+        self.lbl_hover = QLabel(self)
+        self.lbl_hover.setStyleSheet("background:#1c2230; color:#ffd166; border:1px solid #ffd166; "
+                                     "border-radius:4px; padding:2px 6px; font-weight:bold")
+        self.lbl_hover.hide()
 
     def _fallback(self, lay, text):
         lab = QLabel(text + "\n\nHesaplama ve raporlar 3B görüntü olmadan da çalışır.")
@@ -308,6 +343,7 @@ class Viewer(QWidget):
         self.tree.setGeometry(0, 0, PANEL_W, self.height())
         self.tree.raise_()
         self._place_done()
+        self.pop.place()
 
     def _place_done(self):
         self.btn_done.move(self.width() - self.btn_done.width() - 14, 14)
@@ -349,6 +385,9 @@ class Viewer(QWidget):
         self._stage = None
         self._hl_hole = None
         self._stock = None
+        self._shape = shape
+        self._m_objs.clear()
+        self._m_line = None
         ais = AIS_Shape(shape)
         ais.SetColor(_rgb(*PART))
         try:
@@ -358,7 +397,10 @@ class Viewer(QWidget):
         except Exception:  # noqa: BLE001
             pass
         self._part = ais
-        ctx.Display(ais, 1, -1, False)
+        ctx.Display(ais, 1, AIS_Shape.SelectionMode_s(TopAbs_FACE), False)
+        ctx.Deactivate(ais)
+        if self.measure_mode:
+            self._activation()
         self.occ._fit_pending = True
         if self.occ._initialized:
             self.occ.view.SetProj(1, -1, 1)
@@ -379,6 +421,9 @@ class Viewer(QWidget):
         self._stage = None
         self._hl_hole = None
         G, R = analysis.geom, analysis.rec
+        self._shape = G.shape
+        self._m_objs.clear()
+        self._m_line = None
         ais = AIS_ColoredShape(G.shape)
         ais.SetColor(_rgb(*PART))
         try:
@@ -471,6 +516,20 @@ class Viewer(QWidget):
     # ------------------------------------------------------------------ seçim
     def _activation(self):
         ctx = self.ctx
+        if self.measure_mode:
+            for o in self.corner_objs.values():
+                ctx.Deactivate(o)
+            if self._part is not None:
+                ctx.Activate(self._part, AIS_Shape.SelectionMode_s(TopAbs_FACE), False)
+                em = AIS_Shape.SelectionMode_s(TopAbs_EDGE)
+                if self.measure_mode in ("item", "between"):
+                    ctx.Activate(self._part, em, False)
+                else:
+                    ctx.Deactivate(self._part, em)
+            self.occ.hover_pick = True
+            self.occ.hover_emit = self.measure_mode == "thick"
+            return
+        self.occ.hover_emit = False
         for o in self.corner_objs.values():
             if self.pick_corners and self._stage is None:
                 ctx.Activate(o, 0, False)
@@ -495,7 +554,131 @@ class Viewer(QWidget):
             self._activation()
             self.ctx.ClearDetected(True)
 
+    # ------------------------------------------------------------------ ölçü
+    def set_measure_mode(self, mode):
+        """mode: None, "item" (Öğe Ölç), "thick" (Et Kalınlığı Ölç), "between" (Mesafe Ölç)."""
+        self.measure_mode = mode
+        self._m_first = None
+        self._m_pair = False
+        self.pop.hide()
+        self.lbl_hover.hide()
+        if not self.ok:
+            return
+        self._clear_marks()
+        if self._part is None:
+            return
+        if self.analysis is not None or mode:
+            self._activation()
+        else:
+            self.occ.hover_pick = False
+            self.occ.hover_emit = False
+            self.ctx.Deactivate(self._part)
+        if mode == "between":
+            self.pop.show_text("Mesafe Ölç", "Birinci yüzü ya da kenarı seçin.")
+        self.ctx.ClearDetected(True)
+
+    def _clear_marks(self):
+        ctx = self.ctx
+        for o in self._m_objs:
+            ctx.Remove(o, False)
+        self._m_objs.clear()
+        if self._m_line is not None:
+            ctx.Remove(self._m_line, False)
+            self._m_line = None
+        ctx.ClearSelected(False)
+        ctx.UpdateCurrentViewer()
+
+    def _line(self, pts, color=(255, 140, 0), keep=True):
+        if len(pts) < 2:
+            return None
+        a, b = gp_Pnt(*pts[0]), gp_Pnt(*pts[1])
+        if a.Distance(b) < 1e-6:
+            return None
+        o = AIS_Shape(BRepBuilderAPI_MakeEdge(a, b).Edge())
+        o.SetWidth(3.0)
+        o.SetColor(_rgb(*color))
+        self.ctx.Display(o, 0, -1, False)
+        self.ctx.Deactivate(o)
+        self.ctx.SetZLayer(o, Graphic3d_ZLayerId_Topmost)
+        if keep:
+            self._m_objs.append(o)
+        return o
+
+    def _mark(self, shape, color=(0, 170, 255)):
+        """Seçilen yüz/kenarı belirgin renkli kalın çizgiyle işaretle."""
+        o = AIS_Shape(shape)
+        o.SetWidth(3.5)
+        o.SetColor(_rgb(*color))
+        self.ctx.Display(o, 0, -1, False)
+        self.ctx.Deactivate(o)
+        self.ctx.SetZLayer(o, Graphic3d_ZLayerId_Topmost)
+        self._m_objs.append(o)
+
+    def _measure_click(self, x, y):
+        from .. import measure as M
+        ctx = self.ctx
+        ctx.MoveTo(x, y, self.occ.view, False)
+        if not (ctx.HasDetected() and ctx.HasDetectedShape()):
+            return
+        shp = ctx.DetectedShape()
+        if self.measure_mode == "item":
+            self._clear_marks()
+            self._mark(shp)
+            m = M.measure_item(shp)
+            self.last_measure = m
+            if m is not None:
+                self.pop.show_measure(m)
+        elif self.measure_mode == "between":
+            if self._m_first is None or self._m_pair:
+                self._clear_marks()
+                self._m_pair = False
+                self._m_first = shp
+                self._mark(shp)
+                self.pop.show_text("Mesafe Ölç", "İkinci yüzü ya da kenarı seçin.")
+            else:
+                self._mark(shp, (0, 200, 120))
+                m = M.min_distance(self._m_first, shp)
+                self.last_measure = m
+                self._m_pair = True
+                if m is not None:
+                    self._line(m.points)
+                    self.pop.show_measure(m, "Yeni ölçü için başka bir yüze tıklayın. Esc: Kapat")
+        ctx.UpdateCurrentViewer()
+
+    def _on_hover(self, x, y, lx, ly):
+        if self.measure_mode != "thick" or self._shape is None:
+            return
+        from OCP.TopoDS import TopoDS
+        from .. import measure as M
+        ctx = self.ctx
+        if self._m_line is not None:
+            ctx.Remove(self._m_line, False)
+            self._m_line = None
+        m = None
+        if x >= 0 and ctx.HasDetected() and ctx.HasDetectedShape():
+            shp = ctx.DetectedShape()
+            sel = ctx.MainSelector()
+            if shp.ShapeType() == TopAbs_FACE and sel.NbPicked() > 0:
+                try:
+                    m = M.thickness_at(self._shape, TopoDS.Face_s(shp), sel.PickedPoint(1))
+                except Exception:  # noqa: BLE001
+                    m = None
+        self.last_measure = m
+        if m is None:
+            self.lbl_hover.hide()
+        else:
+            self._m_line = self._line(m.points, (255, 209, 102), keep=False)
+            self.lbl_hover.setText(m.rows[0][1])
+            self.lbl_hover.adjustSize()
+            self.lbl_hover.move(min(lx + 18, self.width() - self.lbl_hover.width() - 4), max(4, ly - 28))
+            self.lbl_hover.show()
+            self.lbl_hover.raise_()
+        ctx.UpdateCurrentViewer()
+
     def _on_left_click(self, x, y):
+        if self.measure_mode:
+            self._measure_click(x, y)
+            return
         if self.analysis is None:
             return
         ctx = self.ctx
@@ -646,3 +829,90 @@ class Viewer(QWidget):
             return bool(self.ok and self.occ._initialized and self.occ.view.Dump(path))
         except Exception:  # noqa: BLE001
             return False
+
+
+class MeasurePopup(QFrame):
+    """Ölçü sonucunu gösteren küçük pencere (3B ekranın sol üstünde). Esc ya da × kapatır."""
+    closed = Signal()
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setObjectName("measurePop")
+        self.setStyleSheet("#measurePop { background: palette(base); border:1px solid palette(mid); "
+                           "border-radius:6px; } QLabel { background: transparent; }")
+        v = QVBoxLayout(self)
+        v.setContentsMargins(10, 6, 6, 8)
+        v.setSpacing(4)
+        top = QHBoxLayout()
+        self.title = QLabel("")
+        self.title.setStyleSheet("font-weight:bold")
+        top.addWidget(self.title, 1)
+        x = QToolButton()
+        x.setText("×")
+        x.setToolTip("Kapat (Esc)")
+        x.setAutoRaise(True)
+        x.clicked.connect(self.closed)
+        top.addWidget(x)
+        v.addLayout(top)
+        self.grid = QGridLayout()
+        self.grid.setHorizontalSpacing(14)
+        self.grid.setVerticalSpacing(2)
+        v.addLayout(self.grid)
+        self.note = QLabel("")
+        self.note.setStyleSheet("color: palette(mid); font-size:11px")
+        self.note.setWordWrap(True)
+        v.addWidget(self.note)
+        self.hide()
+
+    def _clear(self):
+        while self.grid.count():
+            it = self.grid.takeAt(0)
+            wdg = it.widget()
+            if wdg is not None:
+                wdg.hide()
+                wdg.setParent(None)
+                wdg.deleteLater()
+
+    def show_measure(self, m, note: str = "Esc: Kapat"):
+        self.hide()
+        self._clear()
+        self.title.setText(m.title)
+        for i, (k, val) in enumerate(m.rows):
+            a, b = QLabel(k), QLabel(val)
+            b.setStyleSheet("font-weight:bold")
+            b.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            self.grid.addWidget(a, i, 0)
+            self.grid.addWidget(b, i, 1, Qt.AlignRight)
+        self.note.setText(note)
+        self._show()
+
+    def show_text(self, title: str, text: str):
+        self.hide()
+        self._clear()
+        self.title.setText(title)
+        self.note.setText(text + " Esc: Kapat")
+        self._show()
+
+    def rows(self) -> list[tuple[str, str]]:
+        out = []
+        for i in range(self.grid.rowCount()):
+            a, b = self.grid.itemAtPosition(i, 0), self.grid.itemAtPosition(i, 1)
+            if a and b:
+                out.append((a.widget().text(), b.widget().text()))
+        return out
+
+    def _show(self):
+        self.setMinimumWidth(220)
+        self.layout().invalidate()
+        self.layout().activate()
+        self.resize(self.layout().sizeHint().expandedTo(self.minimumSize()))
+        self.place()
+        self.show()
+        self.raise_()
+
+    def place(self):
+        p = self.parentWidget()
+        if p is not None:
+            tree = getattr(p, "tree", None)
+            x = PANEL_W + 16 if tree is not None and getattr(tree, "stages", None) else 14
+            self.move(x, 14)

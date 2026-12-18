@@ -56,7 +56,33 @@ def test_add_threaded_hole(monkeypatch):
     monkeypatch.setattr(part_page.ThreadDialog, "exec", lambda self: 1)
     w = mw.MainWindow()
     w.load(str(resources.files("stepmaliyet.data.ornekler").joinpath("ornek_cepli_blok.step")), analyse=True)
+    w.part.rec.holes.append(__import__("copy").deepcopy(w.part.rec.holes[0]))
+    w.part.rec.holes[-1].id = 99
+    w._holes_changed()
     w.cmb_mat.setCurrentIndex(w.cmb_mat.findData("AL6061"))
+    # ölçü araçları: biri açılınca diğer seçim modları kapanır, Esc kapatır
+    p = w.page
+    assert p.btn_measure.isEnabled() and p.btn_dist.isEnabled()
+    p.cb_pick.setChecked(True)
+    p.choose_measure_tool("thick")
+    assert not p.cb_pick.isChecked() and p.btn_measure.isChecked() and p.viewer.measure_mode == "thick"
+    assert p.btn_measure.text() == "Et Kalınlığı Ölç"
+    p.btn_dist.click()
+    assert p.viewer.measure_mode == "between" and not p.btn_measure.isChecked()
+    p.close_measure()
+    assert p.viewer.measure_mode is None and not p.btn_dist.isChecked()
+    # çoklu seçim ve tek Değiştir düğmesi
+    n = len(w.part.rec.holes)
+    if n >= 2:
+        w.tbl_holes.selectAll()
+        assert w.btn_edit_holes.isEnabled() and str(n) in w.btn_edit_holes.text()
+        monkeypatch.setattr(part_page.ThreadDialog, "result_values", lambda self: ("M6", 1.0, 5.0))
+        w.btn_edit_holes.click()
+        assert all(h.thread == "M6" and h.user_edited for h in w.part.rec.holes)
+        monkeypatch.undo()
+        monkeypatch.setattr(part_page.ThreadDialog, "exec", lambda self: 1)
+    assert n >= 2 and w.tbl_holes.columnCount() == 8
+    w.part.rec.holes.pop()
     h0 = w.part.rec.holes.pop()
     w._holes_changed()
     assert w.tbl_holes.rowCount() == 0

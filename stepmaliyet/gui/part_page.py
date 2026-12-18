@@ -5,11 +5,13 @@ import json
 import traceback
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QFont
+from importlib import resources
+
+from PySide6.QtCore import QPoint, QSize, Qt
+from PySide6.QtGui import QFont, QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
                                QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QMenu, QMessageBox, QPushButton,
-                               QSpinBox, QSplitter, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
+                               QSpinBox, QSplitter, QTableWidgetItem, QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
 from .. import stages as stagemod
 from ..analysis import PartAnalysis, analyse_file
@@ -26,6 +28,31 @@ TASK_HOLE = "Diş tanımlamak istediğiniz deliğin iç yüzeyine tıklayın. Bi
             "tekrar basın."
 PROJECT_EXT = "smaliyet"
 DEFAULT_MATERIAL = "AL6061"
+
+
+def icon(name: str) -> QIcon:
+    pm = QPixmap()
+    try:
+        pm.loadFromData(resources.files("stepmaliyet.data.icons").joinpath(name).read_bytes())
+    except Exception:  # noqa: BLE001
+        return QIcon()
+    return QIcon(pm)
+
+
+MEASURE_TOOLS = {
+    "item": ("Öğe Ölç", "caliper.png",
+             "Yuvarlak kenar ya da yüze tıklayın: çap ve yarıçapı gösterir (düz kenarda boy, düz yüzde alan). "
+             "Esc: Kapat"),
+    "thick": ("Et Kalınlığı Ölç", "thickness.png",
+              "Fareyi parçanın üzerinde gezdirin: imlecin altındaki yüzeye dik et kalınlığı imlecin yanında "
+              "görünür. Esc: Kapat"),
+    "between": ("Mesafe Ölç", "ruler.png",
+                "İki yüz ya da kenar seçin: aralarındaki en kısa mesafe ile dx, dy, dz görünür. Esc: Kapat"),
+}
+TOOL_STYLE = ("QToolButton { padding:2px 6px; background: palette(button); color: palette(button-text); "
+              "border:1px solid palette(mid); border-radius:3px; } QToolButton:hover { border-color: palette(highlight); } "
+              "QToolButton:checked { background:#2f6fd6; color:white; font-weight:bold; border:1px solid #2559ad; }"
+              "QToolButton[popupMode=\"1\"] { padding-right:18px; }")
 
 
 class _OnButton(QPushButton):
@@ -79,10 +106,46 @@ class PartPage(QWidget):
                                    "QPushButton:checked { background:#1f9d55; "
                                    "color:white; font-weight:bold; border:1px solid #17804a; border-radius:3px; }")
         self.cb_pick.toggled.connect(self.set_corner_mode)
+        self.cb_pick.setIcon(icon("corner.png"))
+        self.cb_pick.setIconSize(QSize(22, 22))
+        # ölçü araçları (CATIA gibi): Öğe Ölç / Et Kalınlığı Ölç (açılır ok) ve Mesafe Ölç
+        self.measure_tool = "item"
+        self.btn_measure = QToolButton()
+        self.btn_measure.setCheckable(True)
+        self.btn_measure.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.btn_measure.setIconSize(QSize(22, 22))
+        self.btn_measure.setPopupMode(QToolButton.MenuButtonPopup)
+        self.btn_measure.setStyleSheet(TOOL_STYLE)
+        mm = QMenu(self.btn_measure)
+        self.measure_actions = {}
+        for key in ("item", "thick"):
+            name, ic, tip = MEASURE_TOOLS[key]
+            a = mm.addAction(icon(ic), name)
+            a.setToolTip(tip)
+            a.triggered.connect(lambda _=False, k=key: self.choose_measure_tool(k))
+            self.measure_actions[key] = a
+        self.btn_measure.setMenu(mm)
+        self.btn_measure.clicked.connect(lambda on: self.set_measure(self.measure_tool if on else None))
+        self.btn_dist = QToolButton()
+        self.btn_dist.setCheckable(True)
+        self.btn_dist.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.btn_dist.setIconSize(QSize(22, 22))
+        self.btn_dist.setStyleSheet(TOOL_STYLE)
+        self.btn_dist.setText(MEASURE_TOOLS["between"][0])
+        self.btn_dist.setIcon(icon(MEASURE_TOOLS["between"][1]))
+        self.btn_dist.setToolTip(MEASURE_TOOLS["between"][2])
+        self.btn_dist.clicked.connect(lambda on: self.set_measure("between" if on else None))
+        self._set_measure_button()
+        for b in (self.btn_measure, self.btn_dist):
+            b.setEnabled(False)
+        self.viewer.escPressed.connect(self.close_measure)
+        sc = QShortcut(QKeySequence(Qt.Key_Escape), self)
+        sc.setContext(Qt.WidgetWithChildrenShortcut)
+        sc.activated.connect(self.close_measure)
         self.cb_labels = QCheckBox("Diş Etiketleri")
         self.cb_labels.setChecked(False)
         self.cb_labels.toggled.connect(self.viewer.set_labels)
-        for w in (self.cb_pick, self.cb_stock, self.cb_labels):
+        for w in (self.cb_pick, self.btn_measure, self.btn_dist, self.cb_stock, self.cb_labels):
             vb.addWidget(w)
         vb.addStretch(1)
         legend = QLabel("<span style='color:#dc3232'>■</span> Radyuslu Kabul  "
@@ -147,7 +210,7 @@ class PartPage(QWidget):
     def apply_theme(self):
         from . import theme
         self.lbl_hint.setStyleSheet(f"color:{theme.c('hint')}; font-size:11px")
-        for name in ("cb_pick", "btn_report"):
+        for name in ("cb_pick", "btn_report", "btn_measure", "btn_dist"):
             b = getattr(self, name, None)
             if b is not None:
                 b.setStyleSheet(b.styleSheet())      # palette(...) renklerini yeniden çöz
@@ -193,8 +256,41 @@ class PartPage(QWidget):
         self.cmb_mode.blockSignals(True)
         self.cmb_mode.blockSignals(False)
 
+    # ------------------------------------------------------------ ölçü araçları
+    def _set_measure_button(self):
+        name, ic, tip = MEASURE_TOOLS[self.measure_tool]
+        self.btn_measure.setText(name)
+        self.btn_measure.setIcon(icon(ic))
+        self.btn_measure.setToolTip(tip + "\nYandaki ok: Öğe Ölç / Et Kalınlığı Ölç")
+
+    def choose_measure_tool(self, key: str):
+        self.measure_tool = key
+        self._set_measure_button()
+        self.set_measure(key)
+
+    def set_measure(self, mode):
+        """Ölçü aracını aç/kapat. Diğer seçim modlarını kapatır."""
+        if mode and getattr(self, "shape", None) is None:
+            mode = None
+        if mode in ("item", "thick") and mode != self.measure_tool:
+            self.measure_tool = mode
+            self._set_measure_button()
+        if mode:
+            self.cb_pick.setChecked(False)
+            self.btn_add_hole.setChecked(False)
+            self._show_final()
+        self.btn_measure.setChecked(mode in ("item", "thick"))
+        self.btn_dist.setChecked(mode == "between")
+        self.viewer.set_measure_mode(mode)
+        self._update_task()
+
+    def close_measure(self):
+        if self.viewer.measure_mode or self.btn_measure.isChecked() or self.btn_dist.isChecked():
+            self.set_measure(None)
+
     def set_corner_mode(self, on: bool):
         if on:
+            self.close_measure()
             self.btn_add_hole.setChecked(False)
             self._show_final()
         self.viewer.set_pick_mode(on)
@@ -205,7 +301,9 @@ class PartPage(QWidget):
             self.status(f"Köşe seçimi bitti: {n} keskin köşe.", 5000)
 
     def _update_task(self):
-        msg = TASK_CORNER if self.cb_pick.isChecked() else TASK_HOLE if self.btn_add_hole.isChecked() else ""
+        mode = self.viewer.measure_mode
+        msg = TASK_CORNER if self.cb_pick.isChecked() else TASK_HOLE if self.btn_add_hole.isChecked() else \
+            MEASURE_TOOLS[mode][2] if mode else ""
         self.lbl_task.setText(msg)
         self.lbl_task.setVisible(bool(msg))
 
@@ -325,17 +423,23 @@ class PartPage(QWidget):
         v = QVBoxLayout(w)
         t = QLabel("Programın bulduğu delikler. Dişli delikler 3B ekranda <span style='color:#cd37a0'><b>eflatun"
                    "</b></span> renkte ve yanında diş bilgisiyle (M3 x 0,5 - 4: diş, hatve, diş boyu) görünür. "
-                   "Yanlış okunan dişi düzeltmek için satırdaki <b>Değiştir</b>'e, dişsiz okunan deliğe "
-                   "<b>Diş Tanımla</b>'ya ya da 3B ekranda deliğe tıklayın. Program deliği hiç tanımadıysa "
+                   "Düzeltmek için satırları seçip (Ctrl ve Shift ile birden çok) tablonun altındaki "
+                   "<b>Değiştir</b>'e basın ya da satıra çift tıklayın; 3B ekranda deliğe tıklamak da olur. Program deliği hiç tanımadıysa "
                    "<b>Dişli Delik Ekle</b> ile 3B'de deliğin iç yüzeyini seçin. Diş boyu delik derinliğinden kısa olabilir.")
         t.setWordWrap(True)
         v.addWidget(t)
-        self.tbl_holes = _table(["No", "Çap mm", "Derinlik mm", "Tip", "Diş", "Hatve", "Diş Boyu mm", "Not", ""],
+        self.tbl_holes = _table(["No", "Çap mm", "Derinlik mm", "Tip", "Diş", "Hatve", "Diş Boyu mm", "Not"],
                                 stretch_col=7)
-        self.tbl_holes.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.tbl_holes.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.tbl_holes.itemSelectionChanged.connect(self.on_hole_selected)
+        self.tbl_holes.cellDoubleClicked.connect(lambda *_: self.edit_selected_holes())
         v.addWidget(self.tbl_holes, 1)
         hb = QHBoxLayout()
+        self.btn_edit_holes = QPushButton("Değiştir...")
+        self.btn_edit_holes.setEnabled(False)
+        self.btn_edit_holes.setToolTip("Seçili deliklerin diş bilgisini birlikte değiştirir.")
+        self.btn_edit_holes.clicked.connect(self.edit_selected_holes)
+        hb.addWidget(self.btn_edit_holes)
         self.lbl_holes = QLabel("")
         hb.addWidget(self.lbl_holes, 1)
         self.btn_add_hole = QPushButton("Dişli Delik Ekle")
@@ -350,6 +454,7 @@ class PartPage(QWidget):
 
     def set_add_hole_mode(self, on: bool):
         if on:
+            self.close_measure()
             self.cb_pick.setChecked(False)
             self._show_final()
         self.viewer.add_hole_mode = on
@@ -363,6 +468,9 @@ class PartPage(QWidget):
             return
         rows = {i.row() for i in self.tbl_holes.selectedIndexes()}
         hs = self.part.rec.holes
+        n = len([r for r in rows if r < len(hs)])
+        self.btn_edit_holes.setEnabled(n > 0)
+        self.btn_edit_holes.setText(f"{n} Deliği Değiştir..." if n > 1 else "Değiştir...")
         if not rows or min(rows) >= len(hs):
             self.viewer.highlight_hole(None)
             return
@@ -417,29 +525,60 @@ class PartPage(QWidget):
                 if j == 4 and h.thread:
                     it.setForeground(Qt.magenta)
                 t.setItem(i, j, it)
-            b = self._edit_button(lambda _=False, k=h.id: self.edit_hole(k))
-            if not h.thread:
-                b.setText("Diş Tanımla")
-            t.setCellWidget(i, 8, b)
         n = sum(1 for h in hs if h.thread)
         self.lbl_holes.setText(f"{len(hs)} delik, {n} dişli.")
 
     def edit_hole(self, hid: int):
+        self.edit_holes([hid])
+
+    def selected_hole_ids(self) -> list[int]:
+        if not self.part:
+            return []
+        hs = self.part.rec.holes
+        rows = sorted({i.row() for i in self.tbl_holes.selectedIndexes()})
+        return [hs[r].id for r in rows if r < len(hs)]
+
+    def edit_selected_holes(self):
+        ids = self.selected_hole_ids()
+        if ids:
+            self.edit_holes(ids)
+
+    def edit_holes(self, ids: list[int]):
+        """Bir ya da birden çok deliğin diş bilgisini tek pencerede birlikte değiştir."""
         if not self.part:
             return
-        h = next((x for x in self.part.rec.holes if x.id == hid), None)
-        if h is None:
+        hs = [x for x in self.part.rec.holes if x.id in ids]
+        if not hs:
             return
         self.tabs.setCurrentIndex(self.tabs.indexOf(self.tbl_holes.parentWidget()))
-        self.tbl_holes.selectRow(self.part.rec.holes.index(h))
-        d = ThreadDialog(h, self)
+        if len(hs) == 1:
+            self.tbl_holes.selectRow(self.part.rec.holes.index(hs[0]))
+        d = self.thread_dialog(hs)
         if not d.exec():
             return
         name, pitch, length = d.result_values()
-        h.set_thread(name, pitch, length)
-        h.user_edited = True
+        for h in hs:
+            h.set_thread(name, pitch, length)
+            h.user_edited = True
         self._holes_changed()
-        self.status(f"Delik {hid}: " + (h.thread_text() or "dişsiz"), 5000)
+        sel = self.tbl_holes.selectionModel()
+        for h in hs:
+            r = self.part.rec.holes.index(h)
+            self.tbl_holes.selectionModel().select(self.tbl_holes.model().index(r, 0),
+                                                   sel.Select | sel.Rows)
+        label = f"Delik {hs[0].id}" if len(hs) == 1 else f"{len(hs)} delik"
+        self.status(f"{label}: " + (hs[0].thread_text() or "dişsiz"), 5000)
+
+    def thread_dialog(self, holes):
+        """Testlerde değiştirilebilir."""
+        d = ThreadDialog(holes[0], self)
+        if len(holes) > 1:
+            d.setWindowTitle(f"{len(holes)} Delik – Diş Özellikleri")
+            dmin = min(h.diameter for h in holes)
+            dmax = max(h.diameter for h in holes)
+            d.info.setText(f"{len(holes)} delik seçili (Ø{dmin:.2f}–{dmax:.2f} mm). "
+                           "Seçilen diş hepsine uygulanır.")
+        return d
 
     # ------------------------------------------------------------ işlem ağacı
 
@@ -482,6 +621,8 @@ class PartPage(QWidget):
 
     def on_tree_state(self, i: int):
         st = self.stages[i]
+        if st.kind != "son":
+            self.close_measure()
         self.viewer.show_stage(st.shape, st.kind)
         self.tbl_ops.clearSelection()
         self.status(f"3B görüntü: {st.title}", 4000)
@@ -627,6 +768,7 @@ class PartPage(QWidget):
         self.evaluation = None
         self.cb_pick.setChecked(False)
         self.btn_add_hole.setChecked(False)
+        self.close_measure()
         self.title = Path(path).stem
         self.win.page_renamed(self)
         self.lbl_file.setText(Path(path).name)
@@ -642,6 +784,8 @@ class PartPage(QWidget):
         self.cmb_mat.blockSignals(False)
         self._clear_results()
         self.viewer.show_shape(self.shape)
+        for b in (self.btn_measure, self.btn_dist):
+            b.setEnabled(True)
         self.btn_analyse.setEnabled(True)
         self.btn_analyse.setText("Analiz Et")
         self.lbl_summary.setText("<b>Model yüklendi.</b> Malzeme ve adedi seçip sağ alttaki <b>Analiz Et</b> "
@@ -686,6 +830,7 @@ class PartPage(QWidget):
             return
         QApplication.restoreOverrideCursor()
         pa = self.part
+        self.close_measure()
         self.viewer.show_part(pa, self.cb_stock.isChecked())
         self.fill_part_info()
         self.fill_corners()

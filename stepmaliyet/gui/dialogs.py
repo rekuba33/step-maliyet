@@ -141,6 +141,7 @@ class ThreadDialog(QDialog):
         tip = "boydan" if hole.through else "kör"
         info = QLabel(f"Modeldeki delik: Ø{hole.diameter:.2f} mm, derinlik {hole.depth:.2f} mm ({tip})")
         info.setWordWrap(True)
+        self.info = info
         form.addRow(info)
         self.name = QComboBox()
         self.name.addItem("Dişsiz (Düz Delik)", None)
