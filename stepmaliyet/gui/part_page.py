@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
                                QSpinBox, QSplitter, QTableWidgetItem, QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
 from .. import stages as stagemod
+from ..i18n import t as _t
 from ..analysis import PartAnalysis, analyse_file
 from ..process import MACHINE_NAMES
 from ..settings import MODE_MANUAL, MODE_OPTIMIZED
@@ -149,6 +150,9 @@ class PartPage(QWidget):
         for w in (self.cb_pick, self.btn_measure, self.btn_dist, self.cb_stock, self.cb_labels):
             vb.addWidget(w)
         vb.addStretch(1)
+        lv.addLayout(vb)
+        vb = QHBoxLayout()          # renk açıklaması ayrı satırda (İngilizcede düğme satırı taşmasın)
+        vb.addStretch(1)
         legend = QLabel("<span style='color:#dc3232'>■</span> Radyuslu Kabul  "
                         "<span style='color:#14965a'>■</span> Keskin Kalacak  "
                         "<span style='color:#e8be5a'>■</span> Delik  "
@@ -222,7 +226,8 @@ class PartPage(QWidget):
         return self.win.settings
 
     def status(self, msg: str, ms: int = 0):
-        self.win.statusBar().showMessage(msg, ms)
+        from ..i18n import t
+        self.win.statusBar().showMessage(t(msg), ms)
 
     def update_report_button(self):
         fmt = "PDF" if self.settings.report_format == "pdf" else "Excel"
@@ -722,7 +727,7 @@ class PartPage(QWidget):
         first = None
         for r in range(t.rowCount()):
             it = t.item(r, 0)
-            if it and it.text() == name:
+            if it and it.text() in (name, _t(name)):
                 t.selectRow(r)
                 first = r if first is None else first
         t.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -738,7 +743,8 @@ class PartPage(QWidget):
         if it is None:
             return
         for i, st in enumerate(self.stages):
-            if st.kind == "proses" and MACHINE_NAMES.get(st.machine, st.machine) == it.text():
+            if st.kind == "proses" and it.text() in (MACHINE_NAMES.get(st.machine, st.machine),
+                                                     _t(MACHINE_NAMES.get(st.machine, st.machine))):
                 self.viewer.tree.set_selected(i)
                 break
 

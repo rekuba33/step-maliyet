@@ -10,6 +10,12 @@ from .process import MACHINE_NAMES
 
 
 from . import money
+from .i18n import t
+
+
+def _ap(ws, row):
+    """Excel satırı ekle; yazılar seçili dile çevrilir."""
+    ws.append([t(v) if isinstance(v, str) else v for v in row])
 
 
 def tl(x: float) -> str:
@@ -17,7 +23,8 @@ def tl(x: float) -> str:
 
 
 def num(x: float, d: int = 1) -> str:
-    return f"{x:,.{d}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    from .i18n import num as _num
+    return _num(x, d)
 
 
 @dataclass
@@ -74,37 +81,37 @@ def write_xlsx(ctx: ReportContext, path: str):
     ev = ctx.evaluation
     wb = Workbook()
     ws = wb.active
-    ws.title = "Özet"
+    ws.title = t("Özet")
     bold = Font(bold=True)
     head = PatternFill("solid", fgColor="DDE3EC")
-    ws.append(["TEKLİF ÖZETİ"])
+    _ap(ws, ["TEKLİF ÖZETİ"])
     ws.merge_cells("A1:C1")
     ws["A1"].font = Font(bold=True, size=16)
     ws["A1"].alignment = Alignment(horizontal="center")
-    ws.append([ctx.part.name])
+    _ap(ws, [ctx.part.name])
     ws.merge_cells("A2:C2")
     ws["A2"].font = Font(bold=True, size=12)
     ws["A2"].alignment = Alignment(horizontal="center")
-    ws.append([])
+    _ap(ws, [])
     for k, v in info:
-        ws.append([k, v])
-    ws.append([])
+        _ap(ws, [k, v])
+    _ap(ws, [])
     b = ctx.chosen
-    ws.append(["Maliyet Kırılımı (Rota: " + b.route.name + ")", f"{money.symbol()}/Parça"])
+    _ap(ws, ["Maliyet Kırılımı (Rota: " + b.route.name + ")", f"{money.symbol()}/Parça"])
     for c in ws[ws.max_row]:
         c.font, c.fill = bold, head
     for k, v in cost:
-        ws.append([k, round(money.convert(v), 2)])
-    ws.append(["Birim Maliyet", round(money.convert(b.unit_cost), 2)])
+        _ap(ws, [k, round(money.convert(v), 2)])
+    _ap(ws, ["Birim Maliyet", round(money.convert(b.unit_cost), 2)])
     ws[ws.max_row][0].font = ws[ws.max_row][1].font = bold
-    ws.append(["Teklif Birim Fiyatı (Kâr Dahil)", round(money.convert(b.unit_price), 2)])
+    _ap(ws, ["Teklif Birim Fiyatı (Kâr Dahil)", round(money.convert(b.unit_price), 2)])
     ws[ws.max_row][0].font = ws[ws.max_row][1].font = bold
-    ws.append([])
-    ws.append(["Adet", "Birim Maliyet", "Teklif"])
+    _ap(ws, [])
+    _ap(ws, ["Adet", "Birim Maliyet", "Teklif"])
     for c in ws[ws.max_row]:
         c.font, c.fill = bold, head
     for q, c, p in ev.qty_table_for(ctx.chosen.route.name):
-        ws.append([q, round(money.convert(c), 2), round(money.convert(p), 2)])
+        _ap(ws, [q, round(money.convert(c), 2), round(money.convert(p), 2)])
     ws.column_dimensions["A"].width = 52
     ws.column_dimensions["B"].width = 40
     ws.column_dimensions["C"].width = 16
@@ -114,31 +121,31 @@ def write_xlsx(ctx: ReportContext, path: str):
                 c.number_format = f'#,##0.00 "{money.symbol()}"'
                 c.alignment = Alignment(horizontal="right")
 
-    w2 = wb.create_sheet("Rotalar")
-    w2.append(["Rota", "Süre dk/Parça", "Birim Maliyet", "Teklif"])
+    w2 = wb.create_sheet(t("Rotalar"))
+    _ap(w2, ["Rota", "Süre dk/Parça", "Birim Maliyet", "Teklif"])
     for c in w2[1]:
         c.font, c.fill = bold, head
     for r in routes:
-        w2.append([r[0], round(r[1], 2), round(money.convert(r[2]), 2), round(money.convert(r[3]), 2)])
+        _ap(w2, [r[0], round(r[1], 2), round(money.convert(r[2]), 2), round(money.convert(r[3]), 2)])
     w2.column_dimensions["A"].width = 34
 
-    w3 = wb.create_sheet("İşlemler")
-    w3.append(["Tezgah", "Bağlama", "İşlem", "Takım", "Ayrıntı", "dk/Parça"])
+    w3 = wb.create_sheet(t("İşlemler"))
+    _ap(w3, ["Tezgah", "Bağlama", "İşlem", "Takım", "Ayrıntı", "dk/Parça"])
     for c in w3[1]:
         c.font, c.fill = bold, head
     for o in ops:
-        w3.append([o[0], o[1], o[2], o[5], o[3], round(o[4], 3)])
-    w3.append([])
-    w3.append(["Kullanılan Takımlar", ", ".join(ctx.chosen.route.tool_list())])
+        _ap(w3, [o[0], o[1], o[2], o[5], o[3], round(o[4], 3)])
+    _ap(w3, [])
+    _ap(w3, ["Kullanılan Takımlar", ", ".join(ctx.chosen.route.tool_list())])
     for col, wd in zip("ABCDEF", (24, 9, 30, 34, 50, 10)):
         w3.column_dimensions[col].width = wd
 
-    w4 = wb.create_sheet("Delikler")
-    w4.append(["Çap mm", "Derinlik mm", "Diş", "Hatve", "Diş Boyu mm", "Tip"])
+    w4 = wb.create_sheet(t("Delikler"))
+    _ap(w4, ["Çap mm", "Derinlik mm", "Diş", "Hatve", "Diş Boyu mm", "Tip"])
     for c in w4[1]:
         c.font, c.fill = bold, head
     for h in ctx.part.rec.holes:
-        w4.append([round(h.diameter, 2), round(h.depth, 2), h.thread or "", h.pitch or "",
+        _ap(w4, [round(h.diameter, 2), round(h.depth, 2), h.thread or "", h.pitch or "",
                    round(h.thread_len, 1) if h.thread else "", "Boydan" if h.through else "Kör"])
     wb.save(path)
 
@@ -152,21 +159,21 @@ def write_xlsx_many(ctxs: list[ReportContext], path: str):
     sym = money.symbol()
     wb = Workbook()
     ws = wb.active
-    ws.title = "Özet"
-    ws.append([f"RS KMM – Toplu Teklif ({len(ctxs)} Parça)"])
+    ws.title = t("Özet")
+    _ap(ws, [f"RS KMM – Toplu Teklif ({len(ctxs)} Parça)"])
     ws["A1"].font = Font(bold=True, size=14)
-    ws.append([])
-    ws.append(["Parça", "Malzeme", "Adet", "Rota", f"Birim Maliyet ({sym})", f"Teklif ({sym})",
+    _ap(ws, [])
+    _ap(ws, ["Parça", "Malzeme", "Adet", "Rota", f"Birim Maliyet ({sym})", f"Teklif ({sym})",
                f"Toplam Teklif ({sym})"])
     for c in ws[ws.max_row]:
         c.font, c.fill = bold, head
     total = 0.0
     for c in ctxs:
         b = c.chosen
-        ws.append([c.part.name, c.material, c.qty, b.route.name, round(money.convert(b.unit_cost), 2),
+        _ap(ws, [c.part.name, c.material, c.qty, b.route.name, round(money.convert(b.unit_cost), 2),
                    round(money.convert(b.unit_price), 2), round(money.convert(b.unit_price * c.qty), 2)])
         total += b.unit_price * c.qty
-    ws.append(["Toplam", "", "", "", "", "", round(money.convert(total), 2)])
+    _ap(ws, ["Toplam", "", "", "", "", "", round(money.convert(total), 2)])
     for c in ws[ws.max_row]:
         c.font = bold
     for col, wd in zip("ABCDEFG", (30, 12, 8, 34, 18, 16, 20)):
@@ -182,22 +189,22 @@ def write_xlsx_many(ctxs: list[ReportContext], path: str):
         used.add(name)
         w = wb.create_sheet(name)
         for kk, v in info:
-            w.append([kk, v])
-        w.append([])
-        w.append([f"Maliyet Kırılımı (Rota: {c.chosen.route.name})", f"{sym}/Parça"])
+            _ap(w, [kk, v])
+        _ap(w, [])
+        _ap(w, [f"Maliyet Kırılımı (Rota: {c.chosen.route.name})", f"{sym}/Parça"])
         for x in w[w.max_row]:
             x.font, x.fill = bold, head
         for kk, v in cost:
-            w.append([kk, round(money.convert(v), 2)])
-        w.append(["Birim Maliyet", round(money.convert(c.chosen.unit_cost), 2)])
-        w.append(["Teklif Birim Fiyatı (Kâr Dahil)", round(money.convert(c.chosen.unit_price), 2)])
-        w.append([])
-        w.append(["Tezgah", "Bağlama", "İşlem", "Takım", "Ayrıntı", "dk/Parça"])
+            _ap(w, [kk, round(money.convert(v), 2)])
+        _ap(w, ["Birim Maliyet", round(money.convert(c.chosen.unit_cost), 2)])
+        _ap(w, ["Teklif Birim Fiyatı (Kâr Dahil)", round(money.convert(c.chosen.unit_price), 2)])
+        _ap(w, [])
+        _ap(w, ["Tezgah", "Bağlama", "İşlem", "Takım", "Ayrıntı", "dk/Parça"])
         for x in w[w.max_row]:
             x.font, x.fill = bold, head
         for o in ops:
-            w.append([o[0], o[1], o[2], o[5], o[3], round(o[4], 3)])
-        w.append(["Kullanılan Takımlar", ", ".join(c.chosen.route.tool_list())])
+            _ap(w, [o[0], o[1], o[2], o[5], o[3], round(o[4], 3)])
+        _ap(w, ["Kullanılan Takımlar", ", ".join(c.chosen.route.tool_list())])
         for col, wd in zip("ABCDEF", (48, 30, 30, 34, 50, 10)):
             w.column_dimensions[col].width = wd
     wb.save(path)
@@ -210,6 +217,11 @@ def _fonts():
         base = resources.files("stepmaliyet.fonts")
         pdfmetrics.registerFont(TTFont("DejaVu", str(base.joinpath("DejaVuSans.ttf"))))
         pdfmetrics.registerFont(TTFont("DejaVu-Bold", str(base.joinpath("DejaVuSans-Bold.ttf"))))
+
+
+def _para(text, style, _no=False):
+    from reportlab.platypus import Paragraph as _RP
+    return _RP(text if _no else t(text), style)
 
 
 def _pdf_story(ctx: ReportContext, W):
@@ -232,7 +244,8 @@ def _pdf_story(ctx: ReportContext, W):
     small = ParagraphStyle("s", fontName="DejaVu", fontSize=7.5, leading=10, textColor=colors.grey)
 
     def tbl(data, widths, right_cols=(), bold_last=0):
-        t = Table(data, colWidths=widths, repeatRows=1)
+        data = [[t(c) if isinstance(c, str) else c for c in row] for row in data]
+        tb = Table(data, colWidths=widths, repeatRows=1)
         st = [("FONTNAME", (0, 0), (-1, -1), "DejaVu"), ("FONTSIZE", (0, 0), (-1, -1), 8.5),
               ("FONTNAME", (0, 0), (-1, 0), "DejaVu-Bold"), ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#DDE3EC")),
               ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#B8C0CC")),
@@ -242,14 +255,14 @@ def _pdf_story(ctx: ReportContext, W):
             st.append(("ALIGN", (c, 0), (c, -1), "RIGHT"))
         for i in range(bold_last):
             st.append(("FONTNAME", (0, -1 - i), (-1, -1 - i), "DejaVu-Bold"))
-        t.setStyle(TableStyle(st))
-        return t
+        tb.setStyle(TableStyle(st))
+        return tb
 
     b = ctx.chosen
-    s = [PartMark(ctx.part.name), Paragraph("TEKLİF ÖZETİ", h1), Paragraph(_esc(ctx.part.name), hname),
-         Paragraph(f"Rota: <b>{b.route.name}</b> · Birim Maliyet <b>{tl(b.unit_cost)}</b> · "
+    s = [PartMark(ctx.part.name), _para("TEKLİF ÖZETİ", h1), _para(_esc(ctx.part.name), hname, _no=True),
+         _para(f"Rota: <b>{b.route.name}</b> · Birim Maliyet <b>{tl(b.unit_cost)}</b> · "
                    f"Teklif Birim Fiyatı <b>{tl(b.unit_price)}</b> ({ctx.qty} adet)", center), Spacer(1, 6)]
-    info_t = tbl([["Bilgi", ""]] + [[k, Paragraph(v, body)] for k, v in info], [38 * mm, None])
+    info_t = tbl([["Bilgi", ""]] + [[k, _para(v, body)] for k, v in info], [38 * mm, None])
     if ctx.image:
         try:
             img = Image(ctx.image, width=70 * mm, height=52 * mm, kind="proportional")
@@ -259,23 +272,23 @@ def _pdf_story(ctx: ReportContext, W):
             s.append(info_t)
     else:
         s.append(info_t)
-    s.append(Paragraph("Maliyet Kırılımı", h2))
+    s.append(_para("Maliyet Kırılımı", h2))
     s.append(tbl([["Kalem", f"{money.symbol()}/Parça"]] + [[k, tl(v)] for k, v in cost]
                  + [["Birim Maliyet", tl(b.unit_cost)],
                     [f"Teklif Birim Fiyatı (Kâr %{num(ctx.settings.prices.profit * 100, 0)})",
                      tl(b.unit_price)]], [W - 40 * mm, 40 * mm], (1,), 2))
-    s.append(Paragraph(f"Adet Tablosu (Rota: {ctx.chosen.route.name})", h2))
+    s.append(_para(f"Adet Tablosu (Rota: {ctx.chosen.route.name})", h2))
     s.append(tbl([["Adet", "Birim Maliyet", "Teklif"]] + [[str(q), tl(c), tl(p)]
                                                          for q, c, p in ev.qty_table_for(ctx.chosen.route.name)],
                  [30 * mm, 45 * mm, 45 * mm], (0, 1, 2)))
-    s.append(Paragraph("Rota Karşılaştırması", h2))
+    s.append(_para("Rota Karşılaştırması", h2))
     s.append(tbl([["Rota", "dk/Parça", "Birim Maliyet", "Teklif"]]
                  + [[r[0], num(r[1]), tl(r[2]), tl(r[3])] for r in routes],
                  [W - 105 * mm, 25 * mm, 40 * mm, 40 * mm], (1, 2, 3)))
     lo, hi = ev.low_high
-    s.append(Paragraph(f"Rotalar arası ortalama {tl(ev.average)}, aralık {tl(lo)} – {tl(hi)}.", body))
+    s.append(_para(f"Rotalar arası ortalama {tl(ev.average)}, aralık {tl(lo)} – {tl(hi)}.", body))
     s.append(Spacer(1, 8))
-    s.append(Paragraph("Süreler talaş hacmi, işlenen alan ve delik ölçülerinden tahmin edilmiştir; takım yolu "
+    s.append(_para("Süreler talaş hacmi, işlenen alan ve delik ölçülerinden tahmin edilmiştir; takım yolu "
                        "(CAM) hesabı değildir. Keskin bırakılmış iç köşeler, işaretlenmedikçe minimum radyusla "
                        "işlenmiş kabul edilir.", small))
     return s
@@ -349,13 +362,13 @@ def _numbered_canvas():
             self.setFont("DejaVu", 8)
             self.setFillColor(colors.HexColor("#5a6478"))
             self.drawRightString(w - 16 * mm, top + 3 * mm, self._rs_part or "")
-            self.drawRightString(w - 16 * mm, top - 1 * mm, f"Tarih: {today}")
+            self.drawRightString(w - 16 * mm, top - 1 * mm, t(f"Tarih: {today}"))
             self.setStrokeColor(colors.HexColor("#B8C0CC"))
             self.setLineWidth(0.5)
             self.line(16 * mm, top - 4 * mm, w - 16 * mm, top - 4 * mm)
             self.line(16 * mm, 12 * mm, w - 16 * mm, 12 * mm)
-            self.drawString(16 * mm, 8 * mm, "RS KMM ile hazırlanmıştır")
-            self.drawRightString(w - 16 * mm, 8 * mm, f"Sayfa {self._pageNumber} / {n}")
+            self.drawString(16 * mm, 8 * mm, t("RS KMM ile hazırlanmıştır"))
+            self.drawRightString(w - 16 * mm, 8 * mm, t(f"Sayfa {self._pageNumber} / {n}"))
             self.restoreState()
 
     return NumberedCanvas
@@ -383,7 +396,7 @@ def write_pdf_many(ctxs: list[ReportContext], path: str):
     from reportlab.lib.units import mm
     from reportlab.platypus import PageBreak, Paragraph, Spacer, Table, TableStyle
     _fonts()
-    doc, W = _doc(path, "Toplu teklif")
+    doc, W = _doc(path, t("Toplu teklif"))
     h1 = ParagraphStyle("h1", fontName="DejaVu-Bold", fontSize=16, leading=20, spaceAfter=6)
     rows = [["Parça", "Malzeme", "Adet", "Rota", "Birim Maliyet", "Teklif", "Toplam Teklif"]]
     total = 0.0
@@ -393,14 +406,16 @@ def write_pdf_many(ctxs: list[ReportContext], path: str):
                      tl(b.unit_price * c.qty)])
         total += b.unit_price * c.qty
     rows.append(["Toplam", "", "", "", "", "", tl(total)])
-    t = Table(rows, colWidths=[None, 20 * mm, 12 * mm, 40 * mm, 25 * mm, 25 * mm, 28 * mm], repeatRows=1)
-    t.setStyle(TableStyle([("FONTNAME", (0, 0), (-1, -1), "DejaVu"), ("FONTSIZE", (0, 0), (-1, -1), 8),
+    rows = [[t(c) if isinstance(c, str) and i != 0 or r == 0 or c == "Toplam" else c for i, c in enumerate(row)]
+            for r, row in enumerate(rows)]
+    tb = Table(rows, colWidths=[None, 20 * mm, 12 * mm, 40 * mm, 25 * mm, 25 * mm, 28 * mm], repeatRows=1)
+    tb.setStyle(TableStyle([("FONTNAME", (0, 0), (-1, -1), "DejaVu"), ("FONTSIZE", (0, 0), (-1, -1), 8),
                            ("FONTNAME", (0, 0), (-1, 0), "DejaVu-Bold"), ("FONTNAME", (0, -1), (-1, -1), "DejaVu-Bold"),
                            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#DDE3EC")),
                            ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#B8C0CC")),
                            ("ALIGN", (2, 0), (2, -1), "RIGHT"), ("ALIGN", (4, 0), (-1, -1), "RIGHT")]))
-    story = [PartMark(f"Toplu Teklif – {len(ctxs)} Parça"), Paragraph(f"Toplu Teklif – {len(ctxs)} Parça", h1),
-             Spacer(1, 4), t]
+    story = [PartMark(t(f"Toplu Teklif – {len(ctxs)} Parça")), _para(f"Toplu Teklif – {len(ctxs)} Parça", h1),
+             Spacer(1, 4), tb]
     for c in ctxs:
         story.append(PageBreak())
         story += _pdf_story(c, W)

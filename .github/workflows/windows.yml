@@ -68,8 +68,16 @@ jobs:
           $t = Start-Process -FilePath "$dir\RS-KMM.exe" -ArgumentList "--selftest","$PWD\selftest2.txt" -Wait -PassThru
           Get-Content selftest2.txt
           if ($t.ExitCode -ne 0) { throw "kurulu program testi başarısız" }
-          $u = Start-Process -FilePath "$dir\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait -PassThru
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{7C4B2E1A-5D3F-4A8B-9E21-6F0D3C8A1B52}_is1"
+          if (!(Test-Path $key)) { throw "Denetim Masası kaldırma kaydı yok" }
+          "Programlar ve Özellikler kaydı: $((Get-ItemProperty $key).DisplayName)"
+          $u = Start-Process -FilePath "$dir\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
           "Kaldırma çıkış kodu: $($u.ExitCode)"
+          if ($u.ExitCode -ne 0) { throw "kaldırma başarısız: $($u.ExitCode)" }
+          for ($i = 0; $i -lt 60 -and ((Test-Path $dir) -or (Test-Path $key)); $i++) { Start-Sleep -Seconds 1 }
+          if (Test-Path $dir) { throw "kaldırma sonrası program klasörü kaldı" }
+          if (Test-Path $key) { throw "kaldırma sonrası kayıt kaldı" }
+          "Temiz kaldırma doğrulandı"
 
       - uses: actions/upload-artifact@v4
         with:

@@ -30,12 +30,17 @@ class Measure:
     points: list[tuple[float, float, float]] = field(default_factory=list)
 
 
+def _n(v: float, nd: int) -> str:
+    from .i18n import num
+    return num(v, nd)
+
+
 def _mm(v: float, nd: int = 3) -> str:
-    return f"{v:.{nd}f}".replace(".", ",") + " mm"
+    return _n(v, nd) + " mm"
 
 
 def _xyz(p) -> str:
-    return f"{p.X():.2f}; {p.Y():.2f}; {p.Z():.2f}".replace(".", ",")
+    return f"{_n(p.X(), 2)}; {_n(p.Y(), 2)}; {_n(p.Z(), 2)}"
 
 
 def measure_item(shape) -> Measure | None:
@@ -56,8 +61,7 @@ def measure_item(shape) -> Measure | None:
             m.rows = [("Çap", _mm(2 * r)), ("Yarıçap", _mm(r)), ("Merkez", _xyz(circ.Location()))]
             if not full:
                 import math
-                m.rows.append(("Açı", f"{math.degrees(abs(c.LastParameter() - c.FirstParameter())):.1f}°"
-                               .replace(".", ",")))
+                m.rows.append(("Açı", _n(math.degrees(abs(c.LastParameter() - c.FirstParameter())), 1) + "°"))
             m.rows.append(("Kenar Boyu", _mm(length)))
             return m
         m = Measure("Düz Kenar" if t == GeomAbs_Line else "Kenar")
@@ -69,7 +73,7 @@ def measure_item(shape) -> Measure | None:
         t = s.GetType()
         props = GProp_GProps()
         BRepGProp.SurfaceProperties_s(f, props)
-        area = f"{props.Mass():.2f}".replace(".", ",") + " mm²"
+        area = _n(props.Mass(), 2) + " mm²"
         if t == GeomAbs_Cylinder:
             cy = s.Cylinder()
             r = cy.Radius()
@@ -90,7 +94,7 @@ def measure_item(shape) -> Measure | None:
             import math
             co = s.Cone()
             return Measure("Konik Yüz", [("Referans Çap", _mm(2 * co.RefRadius())),
-                                         ("Yarım Açı", f"{math.degrees(co.SemiAngle()):.2f}°".replace(".", ",")),
+                                         ("Yarım Açı", _n(math.degrees(co.SemiAngle()), 2) + "°"),
                                          ("Alan", area)])
         if t == GeomAbs_Plane:
             n = s.Plane().Axis().Direction()

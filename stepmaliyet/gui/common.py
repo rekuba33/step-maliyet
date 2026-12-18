@@ -13,7 +13,8 @@ def tl(x: float) -> str:
 
 
 def num(x: float, d: int = 1) -> str:
-    return f"{x:,.{d}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    from ..i18n import num as _num
+    return _num(x, d)
 
 
 def _item(text, align_right=False, bold=False):

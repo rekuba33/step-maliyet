@@ -28,5 +28,6 @@ def convert(x_tl: float) -> float:
 
 
 def fmt(x_tl: float) -> str:
-    s = f"{convert(x_tl):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    from .i18n import num
+    s = num(convert(x_tl), 2)
     return f"{s} {symbol()}"

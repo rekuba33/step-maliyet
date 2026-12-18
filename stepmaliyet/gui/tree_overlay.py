@@ -13,6 +13,14 @@ from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QWidget
 
 from . import theme
+from ..i18n import t as _t
+
+
+def _dt(p, *args):
+    """QPainter.drawText; yazı seçili dile çevrilir."""
+    if args and isinstance(args[-1], str):
+        args = args[:-1] + (_t(args[-1]),)
+    p.drawText(*args)
 
 W = 196            # kutu genişliği
 GAP = 22           # kutular arası (ok)
@@ -31,7 +39,8 @@ def tl(x: float) -> str:
 
 
 def num(x: float, d: int = 1) -> str:
-    return f"{x:,.{d}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    from ..i18n import num as _num
+    return _num(x, d)
 
 
 ICON = 96          # proses görseli (px)
@@ -222,10 +231,10 @@ class TreeOverlay(QWidget):
             self.setCursor(Qt.PointingHandCursor if i >= 0 else Qt.ArrowCursor)
             proses = i >= 0 and self.stages[i].kind == "proses"
             op = i >= 0 and self.stages[i].kind == "op"
-            self.setToolTip("Tezgah tutarı yalnız bu tezgahın işleme süresi ve hazırlık payıdır; hammadde ve ek "
+            self.setToolTip(_t("Tezgah tutarı yalnız bu tezgahın işleme süresi ve hazırlık payıdır; hammadde ve ek "
                             "giderler dahil değildir. Alternatifler için tıklayın; sağ üstteki düğme bu tezgahtaki "
-                            "işlemleri açar." if proses else
-                            (f"{self.stages[i].title}: tıklayınca bu işlemden sonraki ara ürün 3B'de görünür."
+                            "işlemleri açar.") if proses else
+                            (_t(f"{self.stages[i].title}: tıklayınca bu işlemden sonraki ara ürün 3B'de görünür.")
                              if op else ""))
             self.update()
 
@@ -270,9 +279,9 @@ class TreeOverlay(QWidget):
         p.fillPath(hp, theme.c("header"))
         p.setPen(QColor(255, 255, 255))
         p.setFont(bold)
-        p.drawText(self._header.adjusted(10, 0, -10, 0), Qt.AlignVCenter | Qt.AlignLeft, "İşlem Ağacı")
+        _dt(p, self._header.adjusted(10, 0, -10, 0), Qt.AlignVCenter | Qt.AlignLeft, "İşlem Ağacı")
         p.setFont(f)
-        p.drawText(self._header.adjusted(10, 0, -10, 0), Qt.AlignVCenter | Qt.AlignRight,
+        _dt(p, self._header.adjusted(10, 0, -10, 0), Qt.AlignVCenter | Qt.AlignRight,
                    "▸ Aç" if self.collapsed else "▾ Gizle")
         if self.collapsed:
             return
@@ -309,15 +318,15 @@ class TreeOverlay(QWidget):
                 else:
                     p.setPen(theme.c("quiet"))
                     p.setFont(f)
-                    p.drawText(tr, Qt.AlignCenter, "Hesaplanıyor...")
+                    _dt(p, tr, Qt.AlignCenter, "Hesaplanıyor...")
                 p.setPen(theme.c("ink"))
                 p.setFont(bold)
-                p.drawText(QRect(inner.left(), inner.top() + OP_THUMB + 2, inner.width(), 16), Qt.AlignLeft,
-                           p.fontMetrics().elidedText(st.title, Qt.ElideRight, inner.width()))
+                _dt(p, QRect(inner.left(), inner.top() + OP_THUMB + 2, inner.width(), 16), Qt.AlignLeft,
+                           p.fontMetrics().elidedText(_t(st.title), Qt.ElideRight, inner.width()))
                 p.setFont(f)
                 p.setPen(theme.c("quiet"))
-                p.drawText(QRect(inner.left(), inner.top() + OP_THUMB + 19, inner.width(), 16), Qt.AlignLeft,
-                           p.fontMetrics().elidedText(st.note, Qt.ElideRight, inner.width()))
+                _dt(p, QRect(inner.left(), inner.top() + OP_THUMB + 19, inner.width(), 16), Qt.AlignLeft,
+                           p.fontMetrics().elidedText(_t(st.note), Qt.ElideRight, inner.width()))
                 continue
             if st.kind == "proses":
                 r = icon(st.machine)
@@ -331,21 +340,21 @@ class TreeOverlay(QWidget):
                 y = inner.top() + ICON + 4
                 p.setPen(theme.c("ink"))
                 p.setFont(bold)
-                p.drawText(QRect(inner.left(), y, inner.width(), 16), Qt.AlignLeft, st.title)
+                _dt(p, QRect(inner.left(), y, inner.width(), 16), Qt.AlignLeft, st.title)
                 p.setFont(f)
                 p.setPen(theme.c("quiet"))
-                p.drawText(QRect(inner.left(), y + 17, inner.width(), 16), Qt.AlignLeft,
+                _dt(p, QRect(inner.left(), y + 17, inner.width(), 16), Qt.AlignLeft,
                            f"{num(st.minutes)} dk/Parça · {st.setups} Bağlama")
-                p.drawText(QRect(inner.left(), y + 33, inner.width(), 16), Qt.AlignLeft,
+                _dt(p, QRect(inner.left(), y + 33, inner.width(), 16), Qt.AlignLeft,
                            f"Hazırlık {num(st.setup_min, 0)} dk/İş")
                 p.setPen(theme.c("ink"))
                 p.setFont(bold)
-                p.drawText(QRect(inner.left(), y + 49, inner.width(), 16), Qt.AlignLeft, f"Tezgah: {tl(st.cost)}/Parça")
+                _dt(p, QRect(inner.left(), y + 49, inner.width(), 16), Qt.AlignLeft, f"Tezgah: {tl(st.cost)}/Parça")
                 n_alt = len(st.alternatives) - 1
                 if n_alt > 0:
                     p.setFont(f)
                     p.setPen(theme.c("accent"))
-                    p.drawText(QRect(inner.left(), y + 49, inner.width(), 16), Qt.AlignRight, f"⇄ {n_alt}")
+                    _dt(p, QRect(inner.left(), y + 49, inner.width(), 16), Qt.AlignRight, f"⇄ {n_alt}")
                 er = self._exp_rects.get(i)
                 if er is not None:
                     bp = QPainterPath()
@@ -356,7 +365,7 @@ class TreeOverlay(QWidget):
                     p.drawPath(bp)
                     p.setFont(bold)
                     p.setPen(QColor(255, 255, 255) if on else theme.c("accent"))
-                    p.drawText(er, Qt.AlignCenter, f"{'▴' if on else '▾'} {st.n_ops}")
+                    _dt(p, er, Qt.AlignCenter, f"{'▴' if on else '▾'} {st.n_ops}")
             else:
                 pm = self.thumbs.get(i)
                 tr = QRect(inner.left(), inner.top(), inner.width(), 90)
@@ -365,13 +374,13 @@ class TreeOverlay(QWidget):
                     p.drawPixmap(x, tr.top() + (90 - pm.height()) // 2, pm)
                 p.setPen(theme.c("ink"))
                 p.setFont(bold)
-                p.drawText(QRect(inner.left(), inner.top() + 92, inner.width(), 16), Qt.AlignLeft,
-                           p.fontMetrics().elidedText(st.title, Qt.ElideRight, inner.width()))
+                _dt(p, QRect(inner.left(), inner.top() + 92, inner.width(), 16), Qt.AlignLeft,
+                           p.fontMetrics().elidedText(_t(st.title), Qt.ElideRight, inner.width()))
                 if st.note:
                     p.setFont(f)
                     p.setPen(theme.c("quiet"))
-                    p.drawText(QRect(inner.left(), inner.top() + 109, inner.width(), 16), Qt.AlignLeft,
-                               p.fontMetrics().elidedText(st.note, Qt.ElideRight, inner.width()))
+                    _dt(p, QRect(inner.left(), inner.top() + 109, inner.width(), 16), Qt.AlignLeft,
+                               p.fontMetrics().elidedText(_t(st.note), Qt.ElideRight, inner.width()))
         p.end()
 
 
@@ -439,10 +448,10 @@ class AltPopup(QWidget):
         bold.setBold(True)
         p.setFont(bold)
         p.setPen(theme.c("ink"))
-        p.drawText(QRect(10, 4, self.width() - 20, 20), Qt.AlignVCenter | Qt.AlignLeft, "Alternatif Prosesler")
+        _dt(p, QRect(10, 4, self.width() - 20, 20), Qt.AlignVCenter | Qt.AlignLeft, "Alternatif Prosesler")
         p.setFont(f)
         p.setPen(theme.c("quiet"))
-        p.drawText(QRect(10, 4, self.width() - 20, 20), Qt.AlignVCenter | Qt.AlignRight, "Seçmek için tıklayın")
+        _dt(p, QRect(10, 4, self.width() - 20, 20), Qt.AlignVCenter | Qt.AlignRight, "Seçmek için tıklayın")
         for i, (a, rc) in enumerate(zip(self.alts, self._rects)):
             path = QPainterPath()
             path.addRoundedRect(QRectF(rc).adjusted(0.5, 0.5, -0.5, -0.5), 7, 7)
@@ -467,21 +476,21 @@ class AltPopup(QWidget):
             y = inner.top() + CI + 2
             p.setPen(theme.c("ink"))
             p.setFont(bold)
-            p.drawText(QRect(inner.left(), y, inner.width(), 30), Qt.AlignLeft | Qt.TextWordWrap, a.name)
+            _dt(p, QRect(inner.left(), y, inner.width(), 30), Qt.AlignLeft | Qt.TextWordWrap, a.name)
             p.setFont(f)
             p.setPen(theme.c("quiet"))
-            p.drawText(QRect(inner.left(), y + 31, inner.width(), 15), Qt.AlignLeft,
+            _dt(p, QRect(inner.left(), y + 31, inner.width(), 15), Qt.AlignLeft,
                        f"{num(a.minutes)} dk/Parça · Hz. {num(a.setup_min, 0)} dk")
             p.setPen(theme.c("ink"))
             p.setFont(bold)
-            p.drawText(QRect(inner.left(), y + 47, inner.width(), 16), Qt.AlignLeft, f"{tl(a.cost)} / Parça")
+            _dt(p, QRect(inner.left(), y + 47, inner.width(), 16), Qt.AlignLeft, f"{tl(a.cost)} / Parça")
             p.setFont(f)
             if a.current:
                 p.setPen(theme.c("accent"))
-                p.drawText(QRect(inner.left(), y + 47, inner.width(), 16), Qt.AlignRight, "✓ Seçili")
+                _dt(p, QRect(inner.left(), y + 47, inner.width(), 16), Qt.AlignRight, "✓ Seçili")
             elif self.cur_cost is not None:
                 d = a.cost - self.cur_cost
                 p.setPen(theme.c("up") if d > 0 else theme.c("down"))
-                p.drawText(QRect(inner.left(), y + 47, inner.width(), 16), Qt.AlignRight,
+                _dt(p, QRect(inner.left(), y + 47, inner.width(), 16), Qt.AlignRight,
                            ("+" if d > 0 else "−") + tl(abs(d)))
         p.end()

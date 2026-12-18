@@ -58,6 +58,7 @@ class Settings:
     currency: str = "USD"       # gösterim para birimi: TL, EUR, USD (varsayılan dolar)
     report_format: str = "pdf"  # rapor düğmesinin çıktısı: pdf veya xlsx
     theme: str = "acik"         # arayüz teması: acik / koyu
+    language: str = "tr"        # arayüz dili: tr / en
 
     def __post_init__(self):
         migrate(self)
@@ -65,7 +66,8 @@ class Settings:
     def to_dict(self) -> dict:
         return {"version": SETTINGS_VERSION, "prices": self.prices.to_dict(), "params": asdict(self.params),
                 "mode": self.mode, "samples": self.samples, "last_material": self.last_material,
-                "currency": self.currency, "report_format": self.report_format, "theme": self.theme}
+                "currency": self.currency, "report_format": self.report_format, "theme": self.theme,
+                "language": self.language}
 
     @classmethod
     def from_dict(cls, d: dict) -> "Settings":
@@ -84,6 +86,7 @@ class Settings:
             _update_old_defaults(s.prices)
         s.report_format = d.get("report_format", "pdf")
         s.theme = d.get("theme", "acik")
+        s.language = d.get("language", "tr") if d.get("language") in ("tr", "en") else "tr"
         migrate(s)
         return s
 

@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFileDialog
 
 from .. import APP_NAME, __version__, money, settings as setmod
 from . import theme
+from .. import i18n
 from .part_page import PROJECT_EXT, PartPage
 from .settings_panels import CalibPanel, PanelDialog, PricesPanel
 
@@ -31,6 +32,15 @@ class MainWindow(QMainWindow):
             theme.apply(QApplication.instance(), self.settings.theme)
         self.dirty = False
         self._counter = 0
+        if i18n.lang() != self.settings.language:
+            from PySide6.QtWidgets import QApplication
+            from . import tr
+            i18n.set_lang(self.settings.language)
+            tr.install(QApplication.instance(), self.settings.language)
+        i18n.install(__import__("PySide6.QtWidgets", fromlist=["QApplication"]).QApplication.instance())
+        sb = self.statusBar()
+        _show = sb.showMessage
+        sb.showMessage = lambda msg, ms=0: _show(i18n.t(msg), ms)
 
         self.docs = QTabWidget()
         self.docs.setTabsClosable(True)
@@ -50,6 +60,8 @@ class MainWindow(QMainWindow):
         self.new_analysis()
         self.statusBar().showMessage("Dosya > STEP Aç ile bir parça açın veya dosyayı pencereye sürükleyip bırakın.")
         self.setAcceptDrops(True)
+        if i18n.is_en():
+            i18n.retranslate(self)
 
     # ------------------------------------------------------------ menüler
     def _act(self, menu, text, slot, shortcut=None):
@@ -102,6 +114,16 @@ class MainWindow(QMainWindow):
             g.addAction(a)
             sub.addAction(a)
             self.cur_actions[code] = a
+        sub = m.addMenu("Dil / Language")
+        g = QActionGroup(self)
+        self.lang_actions = {}
+        for code, name in i18n.LANGS.items():
+            a = QAction(name, self, checkable=True)
+            a.setChecked(self.settings.language == code)
+            a.triggered.connect(lambda _=False, c=code: self.set_language(c))
+            g.addAction(a)
+            sub.addAction(a)
+            self.lang_actions[code] = a
         sub = m.addMenu("Görünüm")
         g = QActionGroup(self)
         self.theme_actions = {}
@@ -334,6 +356,30 @@ class MainWindow(QMainWindow):
         for p in self.pages():
             p.recalc()
         self._update_actions()
+
+    def set_language(self, code: str):
+        """Türkçe / English: tüm pencere yazıları, işlem ağacı, raporlar. Seçim hemen kaydedilir."""
+        from PySide6.QtWidgets import QApplication
+        from . import tr
+        app = QApplication.instance()
+        self.settings.language = code
+        i18n.set_lang(code)
+        tr.install(app, code)
+        i18n.install(app)
+        if code in self.lang_actions:
+            self.lang_actions[code].setChecked(True)
+        for p in self.pages():
+            p.update_report_button()
+            if p.evaluation is not None:
+                p.recalc()
+            p.viewer.tree.update()
+        for w in app.topLevelWidgets():
+            i18n.retranslate(w)
+        try:
+            setmod.save_key("language", code)
+        except OSError:
+            pass
+        self.statusBar().showMessage(i18n.t("Dil değişikliği uygulandı."), 4000)
 
     def set_theme(self, code: str):
         """Açık / koyu tema; seçim hemen kaydedilir."""

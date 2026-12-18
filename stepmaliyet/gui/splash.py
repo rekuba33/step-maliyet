@@ -10,6 +10,14 @@ from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import QApplication, QWidget
 
+from ..i18n import t as _t
+
+
+def _dt(p, *args):
+    if args and isinstance(args[-1], str):
+        args = args[:-1] + (_t(args[-1]),)
+    p.drawText(*args)
+
 W, H = 640, 600
 LOGO = 400
 RISE_S = 2.0          # füzenin alttan üste çıkış süresi (sn)
@@ -123,13 +131,13 @@ class Splash(QWidget):
         f.setBold(True)
         p.setFont(f)
         p.setPen(QColor(255, 255, 255))
-        p.drawText(pill.adjusted(0, 6, 0, -30), Qt.AlignCenter, f"RS KMM {self.version}".strip())
+        _dt(p, pill.adjusted(0, 6, 0, -30), Qt.AlignCenter, f"RS KMM {self.version}".strip())
         f.setPointSize(10)
         f.setBold(False)
         p.setFont(f)
         p.setPen(QColor(255, 196, 64))
         dots = "." * (1 + int(self.elapsed() * 3) % 3)
-        p.drawText(pill.adjusted(0, 32, 0, -6), Qt.AlignCenter, f"{self.status}{dots}")
+        _dt(p, pill.adjusted(0, 32, 0, -6), Qt.AlignCenter, f"{self.status}{dots}")
         p.end()
 
     def _rocket(self, p: QPainter, tip: QPointF):

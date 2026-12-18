@@ -35,8 +35,8 @@ Yerleşik fiyatlar 17.12.2026 piyasa araştırmasıdır (kaynaklar örnek TXT do
 ## Bir parçanın maliyeti
 
 1. **STEP Aç** (Ctrl+O) ya da dosyayı pencereye sürükleyin.
-2. **Malzeme**: STEP açılınca varsayılan olarak Alüminyum 6061 seçilir ve işlem ağacı hemen gelir; farklıysa listeden değiştirin.
-3. **Adet** ve gerekiyorsa **Ek İşlemler**i (Eloksal Kaplama, Galvaniz, Isıl İşlem, Alodin Kaplama, Pasivasyon) seçin.
+2. STEP açılınca 3B ekranda yalnız model görünür; analiz henüz yapılmaz. Dosyada birden çok katı (montaj) varsa önce **Katı Seçimi** penceresi açılır: ürün ağacında her katının yanında onay kutusu vardır (hepsi seçili gelir), **Hepsini Seç** / **Hepsini Kaldır** düğmeleri vardır; Tamam'a basınca yalnız seçili katılar kalır.
+3. **Malzeme** (varsayılan Alüminyum 6061), **Adet** ve gerekiyorsa **Ek İşlemler**i (Eloksal Kaplama, Galvaniz, Isıl İşlem, Alodin Kaplama, Pasivasyon) seçin, sonra sağ alttaki **Analiz Et**'e basın. Analizden önce **Rapor Oluştur** gri ve kapalıdır.
 4. **Hesap Modu**:
    - *Manuel / TXT Değerleri*: Maliyetler penceresindeki değerler aynen kullanılır.
    - *Optimize*: Kalibrasyon penceresine girilen bilinen parçalardan öğrenilen tezgah katsayıları uygulanır.
@@ -120,7 +120,8 @@ Tam örnek: `fiyatlar_ornek.txt`. Rota hesabında kullanılan tezgah kodları: `
 ## Kalibrasyon (Ayarlar → Kalibrasyon)
 
 1. *Ayarlar → Kalibrasyon* penceresinde **Maliyet Girdisi Yap (Bilinen Parça)**'ya basın.
-2. Gerçek maliyetini bildiğiniz parçanın STEP dosyasını, malzemesini, adedini ve birim maliyetini girin (kâr dahil fiyatsa kutuyu işaretleyin).
+2. Gerçek maliyetini bildiğiniz parçanın STEP dosyasını, malzemesini, **sipariş adedini** ve tutarını girin. Tutar **Toplam Sipariş Tutarı** (örn. 100 adet toplam 8000 $) ya da **Birim Fiyat** olabilir; para birimini (USD / EUR / TL) yanında seçin. Kâr dahil fiyatsa kutuyu işaretleyin.
+   Farklı adetlerde örnekler (örn. A: 100 adet 8000 $, B: 2 adet 2000 $) girilirse program **hazırlık katsayısını** da öğrenir; böylece adet tablosunun eğimi (az adette birim fiyatın ne kadar yüksek olduğu) gerçek tekliflerinize uyar.
 3. Program kendi tahminini gerçek maliyetle karşılaştırır. 1-2 parçada tüm tezgahlar için tek katsayı, 3 ve üzeri parçada tezgah başına katsayı öğrenir; parça sayısı arttıkça katsayılar daha serbest ayarlanır.
 4. Örnekler otomatik kaydedilir. Kullanmak için Hesap modu: **Optimize**.
 
@@ -135,12 +136,12 @@ Tabloda her örnek için gerçek maliyet, manuel tahmin ve optimize tahmin; altt
 - Süreler talaş hacmi, işlenen alan ve delik ölçülerinden tahmin edilir; takım yolu (CAM) veya G-kod üretilmez.
 - Tolerans ve yüzey pürüzlülüğü STEP'ten okunmaz.
 - Dişli delikler, delik çapı standart kılavuz matkap çapına uyuyorsa tanınır (M3–M24).
-- Dosyada birden çok gövde varsa en büyüğü seçilir; üstteki listeden değiştirilebilir.
+- Ara ürün görselleri temsilidir: işlem sırasına göre ham parçadan, alın/blok halinden ve bitmiş parçadan CAD ile kurulur (delikler delindikleri işlemden sonra görünür).
 
 
-## Dil
+## Dil (Türkçe / English)
 
-Programın tüm pencereleri Türkçedir; soru pencerelerindeki düğmeler de Türkçe (Evet, Hayır, Kaydet ve Çık, Kaydetmeden Çık, Vazgeç).
+*Ayarlar → Dil / Language* menüsünden **Türkçe** ya da **English** seçilir. İngilizcede menüler, düğmeler, tablolar, işlem ağacı, ölçü pencereleri, soru pencereleri ve PDF/Excel raporları İngilizce olur; sayılar İngilizce biçimde (1,234.50) yazılır. Seçim hemen kaydedilir.
 
 ## Maliyet Kırılımı Sekmesi
 
@@ -171,3 +172,40 @@ Kısayollar Ctrl yazımıyla gösterilir (Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S, 
 ## Açılış Ekranı
 
 Program açılırken logo ve yükleme animasyonu gösterilir; 3B çekirdeği bu sırada arka planda yüklenir. Komut satırından `--no-splash` ile kapatılabilir.
+
+## Ölçü Araçları (CATIA Gibi)
+
+3B ekranın altında, **Keskin Köşe Seç**'in sağında iki düğme vardır:
+
+- **Öğe Ölç** (kumpas): yuvarlak bir kenara ya da yüze tıklayın; çap, yarıçap (ve merkez, eksen) küçük bir pencerede görünür. Düz kenarda uzunluk, düz yüzde alan verir. Yanındaki **ok**tan **Et Kalınlığı Ölç** seçilir: fareyi parçanın üzerinde gezdirdikçe imlecin altındaki yüzeye dik et kalınlığı imlecin yanında mm olarak yazar.
+- **Mesafe Ölç** (cetvel): iki yüz ya da kenar seçin; aradaki en kısa mesafe ile dx, dy, dz görünür.
+
+**Esc** ölçü penceresini kapatır ve aracı bırakır. Ölçüler analizden önce de yapılabilir.
+
+## Delikler: Toplu Düzenleme
+
+*Delikler / Dişler* sekmesinde satırları Ctrl ve Shift ile çoklu seçip tablonun altındaki **Değiştir** düğmesine basın (ya da satıra çift tıklayın); seçilen diş hepsine birlikte uygulanır.
+
+## İşlem Ağacında İşlemler ve Ara Ürünler
+
+Tezgah kutusunun sağ üstündeki **▾ N** düğmesi o tezgahtaki N işlemi kutunun altına açar. Bir işleme tıklayınca **o işlemden sonraki ara ürün** 3B'de görünür (ör. alın frezeleme sonrası blok, kaba boşaltma sonrası cep açılmış ama delikler henüz yok, delme sonrası bitmiş parça). Ara ürünler CAD çıkarma/birleştirme ile hesaplanır.
+
+## Derin İşleme ve Takım Gideri
+
+- Küçük çaplı takımın inmesi gereken derinlik iç köşe boylarından bulunur. **L/D** (boy / çap) 3'ün üstündeyse kesme değerleri düşürülür (L/D 4 → %65, 5 → %46, 6 → %35), süre uzar.
+- Büyük takım / küçük takım oranı yüksek ve derinse önce **ara çaplı takımla** kalan malzeme alınır, sonra küçük takımla bitirilir (*Kalan Malzeme (Köşe) İşleme* işlemi).
+- Maliyet kırılımında **Takım Aşınması ve Kırılma Payı** vardır: kesme süresi / takım ömrü × takım fiyatı, artı derin ve küçük takımda kırılma olasılığı × takım fiyatı. Parça başı tutardır; adet arttıkça toplam takım gideri adetle birlikte artar. Takım fiyatı, ömrü ve kırılma oranı *Hesap Parametreleri*'nden değiştirilir.
+
+## Adet Eğrisi
+
+- İlk bağlama tam hazırlık, sonraki bağlamalar yarım hazırlık sayılır (program ve takımlar hazır).
+- **Parti Büyüklüğü** (varsayılan 200): bu adetten sonra hazırlık tekrarlanır.
+- Gerçek tekliflerinize uymak için kalibrasyona farklı adetlerde örnek girin (bkz. Kalibrasyon).
+
+## Rapor (0.6)
+
+PDF raporun ilk sayfasında ortada **TEKLİF ÖZETİ** başlığı ve altında parça adı, solda bitmiş parçanın renksiz izometrik görseli vardır. Her sayfada köşede program logosu ve adı, parça adı, tarih ve *Sayfa X / Y* yazar; bir başlık sayfa sonunda tek başına kalmaz, sonraki sayfaya geçer. İşlem listesi ve hesap modu satırı rapordan çıkarıldı (Excel'deki İşlemler sayfası duruyor).
+
+## Kaldırma
+
+*Denetim Masası → Programlar ve Özellikler* (ya da *Ayarlar → Uygulamalar*) listesinde **RS KMM**'yi seçip Kaldır deyin. Program klasörü tamamen silinir; ayarlarınız (%APPDATA%\StepMaliyet) korunur.

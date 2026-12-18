@@ -60,5 +60,9 @@ Root: HKA; Subkey: "Software\Classes\RSKMM.Analiz"; ValueType: string; ValueName
 Root: HKA; Subkey: "Software\Classes\RSKMM.Analiz\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExe},0"; Tasks: assoc
 Root: HKA; Subkey: "Software\Classes\RSKMM.Analiz\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""; Tasks: assoc
 
+[UninstallDelete]
+; kaldırınca program klasöründe kalan her şey (önbellek, geçici dosya) silinsin; ayarlar kullanıcı klasöründe kalır
+Type: filesandordirs; Name: "{app}"
+
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,RS KMM}"; Flags: nowait postinstall skipifsilent

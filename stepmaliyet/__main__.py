@@ -84,19 +84,23 @@ def main():
             pass
     from .gui import theme
     from .settings import load as load_settings
+    from . import i18n
     try:
-        theme.apply(app, load_settings().theme)
+        st0 = load_settings()
+        theme.apply(app, st0.theme)
+        i18n.set_lang(st0.language)
     except Exception:  # noqa: BLE001
         theme.apply(app, "acik")
     from .gui.tr import install
-    install(app)
+    install(app, i18n.lang())
+    i18n.install(app)
     splash = None
     if not no_splash:
         from .gui.splash import Splash
         splash = Splash(__version__)
         splash.show()
         _load_with_splash(app, splash)
-        splash.set_status("Arayüz hazırlanıyor")
+        splash.set_status(i18n.t("Arayüz hazırlanıyor"))
         app.processEvents()
     from .gui.main_window import MainWindow
     w = MainWindow()

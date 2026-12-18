@@ -16,8 +16,21 @@ class _KeepKeyNames(QTranslator):
         return None
 
 
-def install(app) -> bool:
-    """Qt'nin Türkçe çevirilerini yükler; sayılar Türkçe biçimde (virgül) gösterilir."""
+def uninstall(app):
+    for t in _keep:
+        app.removeTranslator(t)
+    _keep.clear()
+
+
+def install(app, lang: str = "tr") -> bool:
+    """Qt'nin Türkçe çevirilerini yükler; sayılar Türkçe biçimde (virgül) gösterilir. İngilizcede Qt'nin kendisi."""
+    uninstall(app)
+    if lang == "en":
+        QLocale.setDefault(QLocale(QLocale.English, QLocale.UnitedStates))
+        keep = _KeepKeyNames(app)
+        app.installTranslator(keep)
+        _keep.append(keep)
+        return True
     QLocale.setDefault(QLocale(QLocale.Turkish, QLocale.Turkey))
     path = QLibraryInfo.path(QLibraryInfo.TranslationsPath)
     ok = False
