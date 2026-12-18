@@ -165,6 +165,9 @@ class TreeOverlay(QWidget):
         if i != self.hover:
             self.hover = i
             self.setCursor(Qt.PointingHandCursor if i >= 0 else Qt.ArrowCursor)
+            proses = i >= 0 and self.stages[i].kind == "proses"
+            self.setToolTip("Tezgah tutarı yalnız bu tezgahın işleme süresi ve hazırlık payıdır; hammadde ve ek "
+                            "giderler dahil değildir. Alternatifler için tıklayın." if proses else "")
             self.update()
 
     def leaveEvent(self, e):  # noqa: N802
@@ -252,7 +255,7 @@ class TreeOverlay(QWidget):
                            f"Hazırlık {num(st.setup_min, 0)} dk/İş")
                 p.setPen(INK)
                 p.setFont(bold)
-                p.drawText(QRect(inner.left(), y + 49, inner.width(), 16), Qt.AlignLeft, f"{tl(st.cost)} / Parça")
+                p.drawText(QRect(inner.left(), y + 49, inner.width(), 16), Qt.AlignLeft, f"Tezgah: {tl(st.cost)}/Parça")
                 n_alt = len(st.alternatives) - 1
                 if n_alt > 0:
                     p.setFont(f)

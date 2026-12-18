@@ -163,7 +163,7 @@ def build_stages(pa, result, evaluation) -> list[Stage]:
         cache["ham"] = stock_shape(R)
     kg = f"{result.material_kg:.2f}".replace(".", ",")
     stages = [Stage("ham", "Ham Parça", cache["ham"],
-                    note=f"{R.stock.label().replace(' mm', '')} · {kg} kg")]
+                    note=f"{R.stock.label().replace(' mm', '').replace(' (ölçüye kesilmiş)', '')} · {kg} kg")]
     alts = [Alt(r.route.name, r.unit_cost, r.route.name == route.name, list(r.route.machines), r.total_minutes,
                 sum(m.setup_min for m in r.machines)) for r in evaluation.results]
     lines = {m.machine: m for m in result.machines}

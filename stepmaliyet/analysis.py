@@ -15,6 +15,11 @@ class Evaluation:
     qty_table: list[tuple[int, float, float]]   # (adet, birim maliyet, birim fiyat) en ucuz rota
     mode: str
     calib: calibration.CalibResult | None = None
+    qty_by_route: dict = field(default_factory=dict)   # rota adı -> [(adet, birim maliyet, birim fiyat)]
+
+    def qty_table_for(self, route_name: str | None) -> list[tuple[int, float, float]]:
+        """Seçili rotanın adet tablosu (rota bilinmiyorsa en ucuz rotanınki)."""
+        return self.qty_by_route.get(route_name) or self.qty_table
 
     @property
     def best(self) -> CostResult:
@@ -53,9 +58,32 @@ class PartAnalysis:
             self.routes[key] = process.plan_routes(self.geom, self.rec, mat.machinability, settings.params)
         return self.routes[key]
 
+    def refresh_stock(self, settings: Settings) -> bool:
+        """Prizmatik ham parçayı güncel ayarlarla (plaka seçimi, işleme payı) yeniden hesaplar.
+
+        Değiştiyse rota ve 3B ham parça önbelleği temizlenir; True döner.
+        """
+        R = self.rec
+        if R.part_class != "prizmatik":
+            return False
+        import math
+        e, a = R.extents, settings.params.mill_allowance
+        sx = math.ceil((e[0] + 2 * a) / 5) * 5
+        sy = math.ceil((e[1] + 2 * a) / 5) * 5
+        sz, cut, factor = recognition.choose_plate(e[2] + 2 * a, settings.prices.plates, settings.params)
+        old = R.stock
+        if (sx, sy, sz) == tuple(old.dims) and cut == old.cut_plate and abs(factor - old.price_factor) < 1e-9:
+            return False
+        R.stock = recognition.Stock("blok", (sx, sy, sz), sx * sy * sz, note=old.note, price_factor=factor,
+                                    cut_plate=cut)
+        self.routes.clear()
+        self.__dict__.pop("_stage_shapes", None)
+        return True
+
     def evaluate(self, settings: Settings, material_code: str, qty: int,
                  extras: list[str] | None = None, mode: str | None = None) -> Evaluation:
         mode = mode or settings.mode
+        self.refresh_stock(settings)
         mat = settings.prices.materials[material_code]
         cal = calibration.fit(settings.samples, settings.prices) if mode == MODE_OPTIMIZED else None
         factors = cal.factors if cal else {}
@@ -68,15 +96,19 @@ class PartAnalysis:
             return sorted((cost_route(r, stock_volume=self.rec.stock.volume, part_volume=self.geom.volume,
                                       part_area=self.geom.area, material=mat, prices=settings.prices,
                                       params=settings.params, qty=q, calib=factors, mode=mode,
-                                      corners_sharp=self.sharp_count(), extras_selected=extras)
+                                      corners_sharp=self.sharp_count(), extras_selected=extras,
+                                      stock_factor=self.rec.stock.price_factor)
                            for r in routes), key=lambda c: c.unit_cost)
 
         results = run(qty)
         table = []
+        by_route: dict[str, list] = {}
         for q in sorted(set(settings.params.quantities + [qty])):
-            b = run(q)[0]
-            table.append((q, b.unit_cost, b.unit_price))
-        return Evaluation(results, table, mode, cal)
+            rs = run(q)
+            table.append((q, rs[0].unit_cost, rs[0].unit_price))
+            for r in rs:
+                by_route.setdefault(r.route.name, []).append((q, r.unit_cost, r.unit_price))
+        return Evaluation(results, table, mode, cal, by_route)
 
 
 def load_part(path: str, body: int | None = None) -> list[PartAnalysis] | PartAnalysis:

@@ -1,6 +1,7 @@
 """Ana pencere: menüler ve maliyet analizi sekmeleri."""
 from __future__ import annotations
 
+import os
 import traceback
 from pathlib import Path
 
@@ -61,6 +62,8 @@ class MainWindow(QMainWindow):
         self._act(m, "Yeni Maliyet Analizi", self.new_analysis, QKeySequence.New)
         self._act(m, "STEP Aç...", self.open_step, QKeySequence.Open)
         self._act(m, "Maliyet Analizi Aç...", self.open_project)
+        self.menu_recent = m.addMenu("Son Açılan Dosyalar")
+        self.menu_recent.aboutToShow.connect(self._fill_recent)
         m.addSeparator()
         self.a_save = self._act(m, "Kaydet", self.save_project, QKeySequence.Save)
         self.a_save_as = self._act(m, "Farklı Kaydet...", lambda: self.save_project(True), QKeySequence.SaveAs)
@@ -177,8 +180,40 @@ class MainWindow(QMainWindow):
             else:
                 self._target_page().load(path)
 
+    # ------------------------------------------------------------ son dosyalar
+    def _last_dir(self) -> str:
+        r = setmod.load_recent()
+        return os.path.dirname(r[0]) if r else ""
+
+    def add_recent(self, path: str):
+        setmod.add_recent(path)
+
+    def _fill_recent(self):
+        m = self.menu_recent
+        m.clear()
+        items = setmod.load_recent()
+        if not items:
+            a = m.addAction("(Henüz Dosya Yok)")
+            a.setEnabled(False)
+            return
+        for i, path in enumerate(items):
+            a = m.addAction(f"&{(i + 1) % 10}  {os.path.basename(path)}")
+            a.setToolTip(path)
+            a.setStatusTip(path)
+            a.triggered.connect(lambda _=False, p=path: self.open_recent(p))
+
+    def open_recent(self, path: str):
+        if not os.path.exists(path):
+            QMessageBox.warning(self, "Dosya Bulunamadı", f"Dosya taşınmış ya da silinmiş:\n{path}")
+            return
+        if path.lower().endswith("." + PROJECT_EXT):
+            self._open_project_path(path)
+        else:
+            self._target_page().load(path)
+
     def open_step(self):
-        p, _ = QFileDialog.getOpenFileName(self, "STEP Dosyası Aç", "", "STEP (*.step *.stp *.STEP *.STP)")
+        p, _ = QFileDialog.getOpenFileName(self, "STEP Dosyası Aç", self._last_dir(),
+                                           "STEP (*.step *.stp *.STEP *.STP)")
         if p:
             self.page.load(p) if self.page is not None else self.new_analysis().load(p)
 
@@ -187,7 +222,7 @@ class MainWindow(QMainWindow):
         (self.page or self.new_analysis()).load(path, body)
 
     def open_project(self):
-        p, _ = QFileDialog.getOpenFileName(self, "Maliyet Analizi Aç", "", f"{APP_NAME} analizi (*.{PROJECT_EXT})")
+        p, _ = QFileDialog.getOpenFileName(self, "Maliyet Analizi Aç", self._last_dir(), f"{APP_NAME} analizi (*.{PROJECT_EXT})")
         if p:
             self._open_project_path(p)
 
@@ -198,6 +233,7 @@ class MainWindow(QMainWindow):
         except Exception as exc:  # noqa: BLE001
             QMessageBox.critical(self, "Analiz Açılamadı", f"{exc}\n\n{traceback.format_exc()[-600:]}")
             return
+        self.add_recent(path)
         self.statusBar().showMessage(f"Analiz açıldı: {path}", 6000)
 
     def save_project(self, save_as: bool = False):
@@ -213,6 +249,7 @@ class MainWindow(QMainWindow):
             if not path.lower().endswith("." + PROJECT_EXT):
                 path += "." + PROJECT_EXT
         p.save_project(path)
+        self.add_recent(path)
         self.statusBar().showMessage(f"Analiz kaydedildi: {path}", 6000)
 
     def batch_report(self):

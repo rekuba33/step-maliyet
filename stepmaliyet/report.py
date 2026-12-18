@@ -97,7 +97,7 @@ def write_xlsx(ctx: ReportContext, path: str):
     ws.append(["Adet", "Birim Maliyet", "Teklif"])
     for c in ws[ws.max_row]:
         c.font, c.fill = bold, head
-    for q, c, p in ev.qty_table:
+    for q, c, p in ev.qty_table_for(ctx.chosen.route.name):
         ws.append([q, round(money.convert(c), 2), round(money.convert(p), 2)])
     ws.column_dimensions["A"].width = 52
     ws.column_dimensions["B"].width = 40
@@ -253,8 +253,9 @@ def _pdf_story(ctx: ReportContext, W):
                  + [["Birim Maliyet", tl(b.unit_cost)],
                     [f"Teklif Birim Fiyatı (Kâr %{num(ctx.settings.prices.profit * 100, 0)})",
                      tl(b.unit_price)]], [W - 40 * mm, 40 * mm], (1,), 2))
-    s.append(Paragraph("Adet Tablosu (En Ucuz Rota)", h2))
-    s.append(tbl([["Adet", "Birim Maliyet", "Teklif"]] + [[str(q), tl(c), tl(p)] for q, c, p in ev.qty_table],
+    s.append(Paragraph(f"Adet Tablosu (Rota: {ctx.chosen.route.name})", h2))
+    s.append(tbl([["Adet", "Birim Maliyet", "Teklif"]] + [[str(q), tl(c), tl(p)]
+                                                         for q, c, p in ev.qty_table_for(ctx.chosen.route.name)],
                  [30 * mm, 45 * mm, 45 * mm], (0, 1, 2)))
     s.append(Paragraph("Rota Karşılaştırması", h2))
     s.append(tbl([["Rota", "dk/Parça", "Birim Maliyet", "Teklif"]]

@@ -12,7 +12,7 @@ STEP dosyasından hammadde, CNC işlem listesi, kullanılan takımlar, tezgah s�
 
 | Menü | İçerik |
 |---|---|
-| **Dosya** | Yeni Maliyet Analizi (yeni sekme), STEP Aç, Maliyet Analizi Aç, Kaydet, Farklı Kaydet, Rapor Oluştur, Toplu Rapor Oluştur, Sekmeyi Kapat, Çıkış |
+| **Dosya** | Yeni Maliyet Analizi (yeni sekme), STEP Aç, Maliyet Analizi Aç, Son Açılan Dosyalar, Kaydet, Farklı Kaydet, Rapor Oluştur, Toplu Rapor Oluştur, Sekmeyi Kapat, Çıkış |
 | **Ayarlar** | Maliyetler, Kalibrasyon (tüm parçalar için ortak), Rapor Çıktı Formatı (PDF / Excel), Para Birimi (TL / Euro / Dolar), Ayarları Kaydet |
 | **Görünüm** | Sığdır, Ön, Arka, Sol, Sağ, Üst, Alt, İzometrik |
 
@@ -141,3 +141,21 @@ Tabloda her örnek için gerçek maliyet, manuel tahmin ve optimize tahmin; altt
 ## Dil
 
 Programın tüm pencereleri Türkçedir; soru pencerelerindeki düğmeler de Türkçe (Evet, Hayır, Kaydet ve Çık, Kaydetmeden Çık, Vazgeç).
+
+## Maliyet Kırılımı Sekmesi
+
+Seçili rotanın maliyet kalemleri (hammadde, tezgah süreleri, hazırlık payı, ek giderler, kâr) ve adet tablosu ayrı sekmededir. Adet tablosu da **seçili rotayı** izler; rotayı işlem ağacından ya da rota tablosundan değiştirince ikisi birlikte güncellenir. İşlem ağacındaki proses kutularında yazan **Tezgah** tutarı yalnız o tezgahın işleme ve hazırlık payıdır; hammadde ve ek giderler dahil değildir.
+
+## Ham Malzeme: Standart Lama ya da Ölçüye Kesilmiş Plaka
+
+Prizmatik parçalarda ham kalınlık normalde standart lama/plaka tablosundan seçilir. Kalın parçalarda bu, büyük kayıp verebilir (155 mm gereken yerde 200 mm). *Ayarlar → Maliyetler → Hesap Parametreleri → Prizmatik Ham Kalınlığı*:
+
+- **Otomatik (Ucuz Olanı Seç)**: ölçüye kesilmiş plaka, kesim farkı (varsayılan %10) eklendiğinde bile daha az malzeme tutuyorsa onu seçer.
+- **Standart Lama Kalınlığı**: her zaman tablodaki kalınlık.
+- **Ölçüye Kesilmiş Plaka**: her zaman 5 mm adımlı kesilmiş plaka, kesim farkı eklenir.
+
+Silindirik (dönel) parçalarda ham malzeme her zaman yuvarlak çubuktur.
+
+## Kısayollar ve Son Dosyalar
+
+Kısayollar Ctrl yazımıyla gösterilir (Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S, Ctrl+W, Ctrl+Q). *Dosya → Son Açılan Dosyalar* son 10 STEP ve analiz dosyasını listeler; açma pencereleri en son kullanılan klasörde açılır.

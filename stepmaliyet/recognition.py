@@ -113,11 +113,14 @@ class Stock:
     dims: tuple[float, ...]   # cubuk: (çap, boy); blok: (x, y, z) - z en ince
     volume: float             # mm3
     note: str = ""
+    price_factor: float = 1.0  # kg fiyatı çarpanı (ölçüye kesilmiş plakada kesim ücreti)
+    cut_plate: bool = False    # kalınlık standart lamadan değil, ölçüye kesilmiş plakadan
 
     def label(self) -> str:
         if self.kind == "cubuk":
             return f"Ø{self.dims[0]:.0f} × {self.dims[1]:.0f} mm çubuk"
-        return f"{self.dims[0]:.0f} × {self.dims[1]:.0f} × {self.dims[2]:.0f} mm blok"
+        name = "plaka (ölçüye kesilmiş)" if self.cut_plate else "blok"
+        return f"{self.dims[0]:.0f} × {self.dims[1]:.0f} × {self.dims[2]:.0f} mm {name}"
 
 
 @dataclass
@@ -148,6 +151,22 @@ def _round_up(value: float, table: list[float], step: float = 5.0) -> float:
         if t >= value - 1e-6:
             return t
     return math.ceil(value / step) * step
+
+
+def choose_plate(t_need: float, plates: list[float], params) -> tuple[float, bool, float]:
+    """Prizmatik ham kalınlığı: standart lama ya da ölçüye kesilmiş plaka.
+
+    otomatik: kesilmiş plakanın (kesim ücreti dahil) malzeme miktarı daha az ise onu seçer.
+    Örn. 155 mm gereken kalınlık: lama tablosu 200 mm verir, kesilmiş plaka 155 mm × 1,10 = 170,5 < 200.
+    """
+    mode = getattr(params, "plate_mode", "otomatik")
+    premium = max(0.0, getattr(params, "plate_premium", 0.10))
+    std = _round_up(t_need, plates)
+    cut = math.ceil(t_need / 5 - 1e-9) * 5
+    use_cut = mode == "olcuye" or (mode == "otomatik" and cut < std and cut * (1 + premium) < std)
+    if use_cut:
+        return float(cut), True, 1 + premium
+    return float(std), False, 1.0
 
 
 # ---------------------------------------------------------------------------
@@ -305,9 +324,10 @@ def recognise(G: Geometry, prices, params) -> Recognition:
         a = params.mill_allowance
         sx = math.ceil((extents[0] + 2 * a) / 5) * 5
         sy = math.ceil((extents[1] + 2 * a) / 5) * 5
-        sz = _round_up(extents[2] + 2 * a, prices.plates)
+        sz, cut, factor = choose_plate(extents[2] + 2 * a, prices.plates, params)
         stock = Stock("blok", (sx, sy, sz), sx * sy * sz,
-                      note=f"parça {extents[0]:.1f} × {extents[1]:.1f} × {extents[2]:.1f}")
+                      note=f"parça {extents[0]:.1f} × {extents[1]:.1f} × {extents[2]:.1f}",
+                      price_factor=factor, cut_plate=cut)
         env = 0.0
         stock_center = frame.T @ ((lo + hi) / 2)
 

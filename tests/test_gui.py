@@ -182,3 +182,32 @@ def test_alternative_process_popup_changes_route():
     assert p.current_result().route.name == other.name
     w.dirty = False
     w.close()
+
+
+def test_breakdown_tab_follows_route_recent_and_price_tabs(tmp_path):
+    from importlib import resources
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from stepmaliyet import settings as setmod
+    from stepmaliyet.gui.main_window import MainWindow
+    w = MainWindow()
+    p = w.page
+    step = str(resources.files("stepmaliyet.data.ornekler").joinpath("ornek_cepli_blok.step"))
+    p.load(step)
+    assert setmod.load_recent()[0].endswith("ornek_cepli_blok.step")
+    w._fill_recent()
+    assert any("ornek_cepli_blok" in a.text() for a in w.menu_recent.actions())
+    names = [p.tabs.tabText(i) for i in range(p.tabs.count())]
+    assert "Maliyet Kırılımı" in names
+    other = p.evaluation.results[1]
+    p.route_name = other.route.name
+    p.select_route_row()
+    assert other.route.name in p.grp_qty.title()
+    q = p.sp_qty.value()
+    row = next(r for r in range(p.tbl_qty.rowCount()) if p.tbl_qty.item(r, 0).text() == str(q))
+    from stepmaliyet.gui.common import tl
+    assert p.tbl_qty.item(row, 1).text() == tl(other.unit_cost)
+    tabs = [w.prices_panel.price_tabs.tabText(i) for i in range(w.prices_panel.price_tabs.count())]
+    assert tabs == ["Genel", "Malzemeler", "Tezgahlar", "Ek Giderler", "Hesap Parametreleri"]
+    w.dirty = False
+    w.close()

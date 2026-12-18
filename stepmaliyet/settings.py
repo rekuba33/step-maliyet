@@ -37,6 +37,8 @@ class Params:
     saw_allowance: float = 3.0         # testere payı (mm)
     deburr_min: float = 2.0            # parça başı çapak/kontrol süresi (dk)
     rapid_ratio: float = 0.10          # boşta hareket oranı
+    plate_mode: str = "otomatik"       # prizmatik ham: otomatik / standart (lama tablosu) / olcuye (kesilmiş plaka)
+    plate_premium: float = 0.10        # ölçüye kesilmiş plaka için kg fiyatına ek (kesim ücreti), 0,10 = %10
     quantities: list[int] = field(default_factory=lambda: [1, 10, 50, 100])
 
 
@@ -163,3 +165,30 @@ def save_samples(samples: list[dict]) -> Path:
     tmp.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(p)
     return p
+
+
+RECENT_MAX = 10
+
+
+def recent_path() -> Path:
+    return config_dir() / "son_dosyalar.json"
+
+
+def load_recent() -> list[str]:
+    try:
+        return [x for x in json.loads(recent_path().read_text(encoding="utf-8")) if isinstance(x, str)][:RECENT_MAX]
+    except Exception:  # noqa: BLE001 - yoksa ya da bozuksa boş liste
+        return []
+
+
+def add_recent(path: str) -> list[str]:
+    """Son açılan dosyalar listesinin başına ekler ve kaydeder (ayarların Kaydet düğmesinden bağımsız)."""
+    path = str(Path(path).resolve())
+    items = [path] + [x for x in load_recent() if x != path]
+    items = items[:RECENT_MAX]
+    try:
+        recent_path().parent.mkdir(parents=True, exist_ok=True)
+        recent_path().write_text(json.dumps(items, ensure_ascii=False, indent=1), encoding="utf-8")
+    except OSError:
+        pass
+    return items

@@ -46,17 +46,18 @@ class CostResult:
         return sum(m.run_min for m in self.machines)
 
 
-def material_cost(stock_volume_mm3: float, material, prices) -> tuple[float, float]:
+def material_cost(stock_volume_mm3: float, material, prices, factor: float = 1.0) -> tuple[float, float]:
     kg = stock_volume_mm3 / 1000.0 * material.density / 1000.0
-    tl = kg * (1 + prices.scrap) * prices.material_tl_per_kg(material.code)
+    tl = kg * (1 + prices.scrap) * prices.material_tl_per_kg(material.code) * factor
     return kg, tl
 
 
 def cost_route(route: Route, *, stock_volume: float, part_volume: float, part_area: float, material, prices,
                params, qty: int, calib: dict[str, float] | None = None, mode: str = "manuel",
-               corners_sharp: int = 0, extras_selected: list[str] | None = None) -> CostResult:
+               corners_sharp: int = 0, extras_selected: list[str] | None = None,
+               stock_factor: float = 1.0) -> CostResult:
     qty = max(1, int(qty))
-    kg, mat = material_cost(stock_volume, material, prices)
+    kg, mat = material_cost(stock_volume, material, prices, stock_factor)
     lines = []
     run = route.run_minutes()
     for mcode in route.machines:

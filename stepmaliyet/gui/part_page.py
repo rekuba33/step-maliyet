@@ -103,6 +103,7 @@ class PartPage(QWidget):
         rv.setContentsMargins(0, 0, 0, 0)
         self.tabs = QTabWidget()
         self.tabs.addTab(self._build_part_tab(), "Parça ve Maliyet")
+        self.tabs.addTab(self._build_break_tab(), "Maliyet Kırılımı")
         self.tabs.addTab(self._build_ops_tab(), "İşlemler")
         self.tabs.addTab(self._build_holes_tab(), "Delikler / Dişler")
         self.tabs.addTab(self._build_corner_tab(), "Keskin Köşeler")
@@ -244,7 +245,7 @@ class PartPage(QWidget):
         g3 = QGroupBox("Rotalar (Ucuzdan Pahalıya)")
         v3 = QVBoxLayout(g3)
         self.tbl_routes = _table(["Rota", "Süre dk/Parça", "Hazırlık dk/İş", "Birim Maliyet", "Teklif (Kâr Dahil)"])
-        self.tbl_routes.setMaximumHeight(140)
+        self.tbl_routes.setMinimumHeight(150)
         self.tbl_routes.itemSelectionChanged.connect(self.show_ops)
         v3.addWidget(self.tbl_routes)
         self.lbl_summary = QLabel("Dosya menüsünden STEP Aç ile bir parça açın.")
@@ -253,19 +254,32 @@ class PartPage(QWidget):
         fnt.setPointSize(11)
         self.lbl_summary.setFont(fnt)
         v3.addWidget(self.lbl_summary)
-        v.addWidget(g3)
+        v.addWidget(g3, 1)
 
-        g4 = QGroupBox("Maliyet Kırılımı (Seçili Rota) ve Adet Tablosu (En Ucuz Rota)")
-        h4 = QHBoxLayout(g4)
-        self.tbl_break = _table(["Kalem", "Tutar / Parça"])
-        self.tbl_qty = _table(["Adet", "Birim Maliyet", "Teklif"], stretch_col=None)
-        h4.addWidget(self.tbl_break, 3)
-        h4.addWidget(self.tbl_qty, 2)
-        v.addWidget(g4, 1)
         self.lbl_warn = QLabel("")
         self.lbl_warn.setWordWrap(True)
         self.lbl_warn.setStyleSheet("color:#a05a00")
         v.addWidget(self.lbl_warn)
+        return w
+
+    def _build_break_tab(self):
+        """Seçili rotanın maliyet kırılımı ve adet tablosu (geniş alan)."""
+        w = QWidget()
+        v = QVBoxLayout(w)
+        self.lbl_break = QLabel("Seçili rotanın maliyet kalemleri. Rota, Parça ve Maliyet sekmesinden ya da işlem "
+                                "ağacından değiştirilir.")
+        self.lbl_break.setWordWrap(True)
+        v.addWidget(self.lbl_break)
+        g = QGroupBox("Maliyet Kırılımı (Parça Başına)")
+        gv = QVBoxLayout(g)
+        self.tbl_break = _table(["Kalem", "Tutar / Parça"])
+        gv.addWidget(self.tbl_break)
+        v.addWidget(g, 3)
+        self.grp_qty = QGroupBox("Adet Tablosu")
+        qv = QVBoxLayout(self.grp_qty)
+        self.tbl_qty = _table(["Adet", "Birim Maliyet", "Teklif (Kâr Dahil)", "Toplam Teklif"], stretch_col=None)
+        qv.addWidget(self.tbl_qty)
+        v.addWidget(self.grp_qty, 2)
         return w
 
     def _build_ops_tab(self):
@@ -556,6 +570,8 @@ class PartPage(QWidget):
             QMessageBox.critical(self, "Hata", f"Dosya analiz edilemedi:\n{exc}\n\n{traceback.format_exc()[-800:]}")
             return
         QApplication.restoreOverrideCursor()
+        if hasattr(self.win, "add_recent") and body is None:
+            self.win.add_recent(path)
         pa = self.part
         self.cb_pick.setChecked(False)
         self.btn_add_hole.setChecked(False)
@@ -683,11 +699,6 @@ class PartPage(QWidget):
             f"Önerilen: <b>{ev.best.route.name}</b> · Birim Maliyet <b>{tl(ev.best.unit_cost)}</b> · "
             f"Teklif <b>{tl(ev.best.unit_price)}</b><br>Rotalar arası ortalama {tl(ev.average)} "
             f"(aralık {tl(lo)} – {tl(hi)}) · {self.sp_qty.value()} adet · mod: {mode}{cal}")
-        t = self.tbl_qty
-        t.setRowCount(len(ev.qty_table))
-        for i, (q, c, p) in enumerate(ev.qty_table):
-            for j, val in enumerate([q, tl(c), tl(p)]):
-                t.setItem(i, j, _item(val, True, bold=(q == self.sp_qty.value())))
         self.btn_report.setEnabled(True)
         self.show_ops()
         self.win._update_actions()
@@ -699,7 +710,9 @@ class PartPage(QWidget):
         if not ev:
             return
         b = self.current_result() or ev.best
-        rows = [(f"Hammadde ({num(b.material_kg, 3)} kg ham, %{num(self.settings.prices.scrap * 100, 0)} fire)",
+        st = self.part.rec.stock
+        cut = f", +%{num((st.price_factor - 1) * 100, 0)} kesim" if st.cut_plate else ""
+        rows = [(f"Hammadde ({num(b.material_kg, 3)} kg ham, %{num(self.settings.prices.scrap * 100, 0)} fire{cut})",
                  b.material_cost)]
         for m in b.machines:
             rows.append((f"{m.name}: {num(m.run_min)} dk × {tl(m.rate)}/saat", m.run_cost))
@@ -715,6 +728,15 @@ class PartPage(QWidget):
             bold = k in ("Birim Maliyet", "Teklif Birim Fiyatı")
             t.setItem(i, 0, _item(k, bold=bold))
             t.setItem(i, 1, _item(tl(val), True, bold))
+        self.lbl_break.setText(f"Rota: <b>{b.route.name}</b> · {b.qty} adet · Birim Maliyet <b>{tl(b.unit_cost)}</b> "
+                               f"· Teklif <b>{tl(b.unit_price)}</b>")
+        self.grp_qty.setTitle(f"Adet Tablosu (Rota: {b.route.name})")
+        table = ev.qty_table_for(b.route.name)
+        t = self.tbl_qty
+        t.setRowCount(len(table))
+        for i, (q, c, p) in enumerate(table):
+            for j, val in enumerate([q, tl(c), tl(p), tl(p * q)]):
+                t.setItem(i, j, _item(val, True, bold=(q == self.sp_qty.value())))
 
     def show_ops(self):
         if not self.evaluation:

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QGroupBox, QHBoxLayout, QLabel, QMessageBox,
-                               QPushButton, QScrollArea, QVBoxLayout, QWidget)
+                               QPushButton, QScrollArea, QTabWidget, QVBoxLayout, QWidget)
 
 from .. import calibration, prices as pricemod, settings as setmod
 from ..analysis import analyse_file
@@ -18,6 +18,8 @@ from .dialogs import FieldDialog, SampleDialog
 
 
 CURS = ["USD", "EUR", "TL"]
+PLATE_MODES = {"otomatik": "Otomatik (Ucuz Olanı Seç)", "standart": "Standart Lama Kalınlığı",
+               "olcuye": "Ölçüye Kesilmiş Plaka"}
 
 
 def _cur(unit: str) -> str:
@@ -53,13 +55,10 @@ class PricesPanel(_Panel):
         self.lbl_source = QLabel("")
         self.lbl_source.setWordWrap(True)
         ov.addWidget(self.lbl_source)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        inner = QWidget()
-        v = QVBoxLayout(inner)
-
+        self.price_tabs = QTabWidget()
         self.tbl_general = _table(["Ayar", "Değer", ""], stretch_col=0)
-        self.tbl_mat = _table(["Kod", "Malzeme", "Fiyat (Girilen)", "TL/kg", "Yoğunluk", "İşlenebilirlik", ""], stretch_col=1)
+        self.tbl_mat = _table(["Kod", "Malzeme", "Fiyat (Girilen)", "TL/kg", "Yoğunluk", "İşlenebilirlik", ""],
+                              stretch_col=1)
         self.tbl_mach = _table(["Kod", "Tezgah", "Saat Ücreti (Girilen)", "TL/saat", "Hazırlık dk", "Bağlama dk",
                                 "Atölye Kats.", ""], stretch_col=1)
         self.tbl_extra = _table(["Kod", "Ek Gider", "Tutar", ""], stretch_col=1)
@@ -69,9 +68,9 @@ class PricesPanel(_Panel):
                               ("Tezgahlar", self.tbl_mach, self.add_machine),
                               ("Ek Giderler", self.tbl_extra, self.add_extra),
                               ("Hesap Parametreleri", self.tbl_params, None)):
-            g = QGroupBox(title)
-            gv = QVBoxLayout(g)
-            gv.addWidget(t)
+            page = QWidget()
+            gv = QVBoxLayout(page)
+            gv.addWidget(t, 1)
             if add:
                 b = QPushButton("+ Yeni Ekle")
                 b.clicked.connect(add)
@@ -79,9 +78,8 @@ class PricesPanel(_Panel):
                 hb.addWidget(b)
                 hb.addStretch(1)
                 gv.addLayout(hb)
-            v.addWidget(g)
-        scroll.setWidget(inner)
-        ov.addWidget(scroll, 1)
+            self.price_tabs.addTab(page, title)
+        ov.addWidget(self.price_tabs, 1)
 
         bar = QHBoxLayout()
         self.b_save = QPushButton("Kaydet")
@@ -130,7 +128,6 @@ class PricesPanel(_Panel):
             t.setItem(i, 0, _item(lab))
             t.setItem(i, 1, _item(val, True))
             t.setCellWidget(i, 2, self._edit_button(lambda _=False, k=key, l=lab, kd=kind: self.edit_general(k, l, kd)))
-        t.setMinimumHeight(36 + 30 * len(gen))
 
         t = self.tbl_mat
         t.setRowCount(len(pb.materials))
@@ -140,7 +137,6 @@ class PricesPanel(_Panel):
             for j, val in enumerate(vals):
                 t.setItem(i, j, _item(val, j >= 2))
             t.setCellWidget(i, 6, self._edit_button(lambda _=False, c=m.code: self.edit_material(c)))
-        t.setMinimumHeight(36 + 30 * min(len(pb.materials), 14))
 
         t = self.tbl_mach
         t.setRowCount(len(pb.machines))
@@ -150,7 +146,6 @@ class PricesPanel(_Panel):
             for j, val in enumerate(vals):
                 t.setItem(i, j, _item(val, j >= 2))
             t.setCellWidget(i, 7, self._edit_button(lambda _=False, c=m.code: self.edit_machine(c)))
-        t.setMinimumHeight(36 + 30 * len(pb.machines))
 
         t = self.tbl_extra
         t.setRowCount(len(pb.extras))
@@ -158,7 +153,6 @@ class PricesPanel(_Panel):
             for j, val in enumerate([e.code, e.name, f"{num(e.amount, 2)} {e.unit}"]):
                 t.setItem(i, j, _item(val, j == 2))
             t.setCellWidget(i, 3, self._edit_button(lambda _=False, c=e.code: self.edit_extra(c)))
-        t.setMinimumHeight(36 + 30 * len(pb.extras))
 
         prm = [("Minimum İç Köşe Radyusu (mm)", "min_corner_radius"),
                ("Prizmatik İşleme Payı, Her Yüz (mm)", "mill_allowance"),
@@ -166,7 +160,8 @@ class PricesPanel(_Panel):
                ("Alın Payı, Her Uç (mm)", "face_allowance"),
                ("Aynaya Bağlama Payı (mm)", "chuck_allowance"),
                ("Testere Payı (mm)", "saw_allowance"),
-               ("Boşta Hareket Oranı", "rapid_ratio")]
+               ("Boşta Hareket Oranı", "rapid_ratio"),
+               ("Ölçüye Kesilmiş Plaka Kesim Farkı (0,10 = %10)", "plate_premium")]
         t = self.tbl_params
         t.setRowCount(len(prm) + 1)
         for i, (lab, key) in enumerate(prm):
@@ -177,7 +172,21 @@ class PricesPanel(_Panel):
         t.setItem(i, 0, _item("Adet Tablosu"))
         t.setItem(i, 1, _item(", ".join(str(q) for q in p.quantities), True))
         t.setCellWidget(i, 2, self._edit_button(self.edit_quantities))
-        t.setMinimumHeight(36 + 30 * (len(prm) + 1))
+        i += 1
+        t.setRowCount(i + 1)
+        t.setItem(i, 0, _item("Prizmatik Ham Kalınlığı"))
+        t.setItem(i, 1, _item(PLATE_MODES.get(p.plate_mode, p.plate_mode), True))
+        t.setCellWidget(i, 2, self._edit_button(self.edit_plate_mode))
+
+    def edit_plate_mode(self):
+        names = list(PLATE_MODES.values())
+        d = FieldDialog("Prizmatik Ham Kalınlığı",
+                        [("mode", "Kalınlık Seçimi", PLATE_MODES.get(self.settings.params.plate_mode, names[0]),
+                          ("choice", names))], self)
+        if d.exec():
+            inv = {v: k for k, v in PLATE_MODES.items()}
+            self.settings.params.plate_mode = inv.get(d.values()["mode"], "otomatik")
+            self.win.prices_changed()
 
     def edit_general(self, key, label, kind):
         pb = self.settings.prices

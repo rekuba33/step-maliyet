@@ -268,3 +268,30 @@ def test_settings_v1_migrates_to_usd_and_new_prices():
     assert s.prices.materials["C45"].price == 1.33
     assert s.prices.extras["ELOKSAL"].name == "Eloksal Kaplama"
     assert Settings().currency == "USD"
+
+
+def test_cut_plate_for_thick_parts():
+    from stepmaliyet.recognition import choose_plate
+    from stepmaliyet.settings import Params
+    plates = [3, 5, 10, 20, 50, 100, 120, 150, 200]
+    p = Params()
+    assert choose_plate(155, plates, p) == (155.0, True, 1.1)       # lama 200 yerine kesilmiş 155
+    assert choose_plate(20, plates, p) == (20.0, False, 1.0)        # standart tam oturuyor
+    p.plate_mode = "standart"
+    assert choose_plate(155, plates, p) == (200.0, False, 1.0)
+    p.plate_mode = "olcuye"
+    assert choose_plate(18, plates, p) == (20.0, True, 1.1)
+
+
+def test_refresh_stock_follows_plate_mode():
+    from importlib import resources
+    from stepmaliyet.analysis import analyse_file
+    from stepmaliyet.settings import Settings
+    S = Settings()
+    pa = analyse_file(str(resources.files("stepmaliyet.data.ornekler").joinpath("nist_ctc_01_asme1_ap242-e1.stp")), S)
+    assert pa.rec.stock.cut_plate and pa.rec.stock.dims[2] < 200
+    cheap = pa.evaluate(S, "AL6061", 10).best.material_cost
+    S.params.plate_mode = "standart"
+    ev = pa.evaluate(S, "AL6061", 10)
+    assert pa.rec.stock.dims[2] == 200 and not pa.rec.stock.cut_plate
+    assert ev.best.material_cost > cheap

@@ -7,6 +7,15 @@ from PySide6.QtWidgets import QMessageBox
 _keep: list[QTranslator] = []
 
 
+class _KeepKeyNames(QTranslator):
+    """Kısayol adları atölyede bilinen haliyle kalsın: Ctrl+Shift+S (Kontrol+Üst Karakter+S değil)."""
+
+    def translate(self, context, source, disambiguation=None, n=-1):  # noqa: D102
+        if context == "QShortcut":
+            return source
+        return None
+
+
 def install(app) -> bool:
     """Qt'nin Türkçe çevirilerini yükler; sayılar Türkçe biçimde (virgül) gösterilir."""
     QLocale.setDefault(QLocale(QLocale.Turkish, QLocale.Turkey))
@@ -18,6 +27,9 @@ def install(app) -> bool:
             app.installTranslator(t)
             _keep.append(t)
             ok = True
+    keep = _KeepKeyNames(app)      # en son kurulan önce sorulur
+    app.installTranslator(keep)
+    _keep.append(keep)
     return ok
 
 
