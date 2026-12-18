@@ -43,3 +43,11 @@ exe = EXE(
     icon=os.path.join(ROOT, "stepmaliyet", "data", "icons", "app.ico"),
 )
 coll = COLLECT(exe, a.binaries, a.datas, name="RS-MAP")
+
+# Kurulumsuz tek dosya: her şey tek exe içinde; açılışta geçici klasöre açılır
+exe_one = EXE(
+    pyz, a.scripts, a.binaries, a.datas, [],
+    name="RS-MAP-Tasinabilir",
+    console=False,
+    icon=os.path.join(ROOT, "stepmaliyet", "data", "icons", "app.ico"),
+)

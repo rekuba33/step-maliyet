@@ -4,8 +4,12 @@ STEP dosyasından hammadde, CNC işlem listesi, kullanılan takımlar, tezgah s�
 
 ## Kurulum
 
-1. `RS-MAP-windows.zip` dosyasını bir klasöre açın.
-2. `RS-MAP\RS-MAP.exe` dosyasını çalıştırın. Kurulum veya internet gerekmez.
+Her sürüm üç biçimde çıkar:
+
+- **Kurulum sihirbazı:** `RS-MAP-Kurulum-<sürüm>.exe` (aşağıda *Kurulum Sihirbazı*).
+- **Kurulumsuz tek exe:** `RS-MAP-<sürüm>-Kurulumsuz.exe`. İstediğiniz yere koyup çift tıklayın; kurulum, yönetici izni ve internet gerekmez. Her açılışta önce kendini geçici klasöre açtığı için ilk görüntü birkaç saniye (yavaş diskte 10-20 sn) gecikebilir.
+- **Kurulumsuz klasör:** `RS-MAP-windows.zip` dosyasını bir klasöre açıp `RS-MAP\RS-MAP.exe` dosyasını çalıştırın. Tek exe'den hızlı açılır.
+
    Windows "bilinmeyen yayımcı" uyarısı verirse *Ek bilgi → Yine de çalıştır* deyin.
 
 ## Menüler

@@ -40,6 +40,16 @@ jobs:
           Get-Content selftest.txt
           if ($p.ExitCode -ne 0) { throw "selftest başarısız: $($p.ExitCode)" }
 
+      - name: Tek exe testi (kurulumsuz)
+        shell: pwsh
+        run: |
+          $ver = (Select-String -Path stepmaliyet\__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
+          Move-Item dist\RS-MAP-Tasinabilir.exe "dist\RS-MAP-$ver-Kurulumsuz.exe"
+          $p = Start-Process -FilePath "dist\RS-MAP-$ver-Kurulumsuz.exe" -ArgumentList "--selftest","$PWD\selftest1.txt" -Wait -PassThru
+          Get-Content selftest1.txt
+          if ($p.ExitCode -ne 0) { throw "tek exe selftest başarısız: $($p.ExitCode)" }
+          Get-Item "dist\RS-MAP-$ver-Kurulumsuz.exe" | Select-Object Name, Length
+
       - name: Zip
         shell: pwsh
         run: |
@@ -87,6 +97,12 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
+          name: RS-MAP-Kurulumsuz-Exe
+          path: dist/RS-MAP-*-Kurulumsuz.exe
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        with:
           name: RS-MAP-Kurulum
           path: dist/RS-MAP-Kurulum-*.exe
           retention-days: 30
@@ -98,3 +114,4 @@ jobs:
           files: |
             RS-MAP-windows.zip
             dist/RS-MAP-Kurulum-*.exe
+            dist/RS-MAP-*-Kurulumsuz.exe
